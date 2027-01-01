@@ -50,6 +50,7 @@ class OptimizationRequest(BaseModel):
     preserve_existing: bool = True
     allow_expansion: bool = False
     emergency_reserve_minor: int = Field(default=0, ge=0)
+    create_proposal: bool = False
 
 
 class OptimizationResult(BaseModel):
@@ -66,6 +67,7 @@ class OptimizationResult(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     infeasibility_diagnostics: list[str] = Field(default_factory=list)
     suggested_relaxations: list[str] = Field(default_factory=list)
+    proposal_id: str | None = None
     provenance: DataProvenance = DataProvenance.ESTIMATED
 
 

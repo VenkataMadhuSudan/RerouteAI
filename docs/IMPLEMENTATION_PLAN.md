@@ -24,11 +24,10 @@
 - Implemented bounded `AgentOrchestrator` (`MAX_TOOL_ITERATIONS=8`), 12 typed allowlisted tools, `ConversationMemory`, `ContextManager`, and `GroundingVerifier`.
 - Exposed `/chat`, `/conversations`, `/conversations/{id}/messages`, `/decisions`, and `/ai/status` REST endpoints.
 
-### Phase 4: Frontend Dashboard & Core UX (Hours 20–29) — P0
-- Initialize `frontend/` (Next.js App Router, TypeScript, Tailwind CSS, shadcn/ui, Framer Motion, Leaflet, Recharts).
-- Build Landing Page, Trip Wizard, Main Dashboard, Day-by-Day Timeline, Interactive Leaflet Map, and Recharts Budget Analytics.
-- Build Disruption Centre, What-If Simulation Lab, Original-vs-Revised Diff Modal, Decision History, Trip Health Card, and AI Assistant Drawer.
-- **Completion Criteria:** Full 3-minute Kerala demo runs smoothly in browser against live FastAPI backend.
+### Phase 4.1: Frontend Foundation, Landing, Wizard & Initial Workspace — P0 [COMPLETE]
+- Scaffolded `frontend/` (Next.js `15.1.7`, TypeScript `5.7.3`, Tailwind `4.0.8`, TanStack Query, React Hook Form + Zod, Framer Motion, Vitest).
+- Implemented Design System (`#102A43` navy, `#087F8C` teal, `#10B981` emerald, `#F8FAF9` canvas), reusable component library, typed API client, `/`, `/new` (6-step wizard), and `/trips/[id]` workspace.
+- Verified `typecheck`, `lint`, `vitest` (6/6), `next build`, and live HTTP responses.
 
 ### Phase 5: P1 Polish & Live Weather/Routing (Hours 29–32) — P1
 - Wire live Open-Meteo weather integration (with simulated storm toggle for Scenario B).

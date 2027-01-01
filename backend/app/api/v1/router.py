@@ -206,9 +206,14 @@ async def optimize_trip(
     """Run OR-Tools CP-SAT optimization without mutating active trip state."""
 
     def _run() -> OptimizationResult:
+        from app.db.models import Proposal
+        from app.schemas.optimization import ProposalStatus, SolverStatus
+        from app.services.itinerary_comparison import ItineraryComparisonEngine
+
         snapshot = DigitalTwinService.get_snapshot(db, trip_id)
         problem = ProblemBuilder.build(db, snapshot, candidate_limit=req.candidate_limit)
-        problem.emergency_reserve_minor = req.emergency_reserve_minor
+        if req.emergency_reserve_minor > 0:
+            problem.emergency_reserve_minor = req.emergency_reserve_minor
         config = OptimizerConfig(
             mode=req.mode,
             pace=req.pace,
@@ -216,7 +221,44 @@ async def optimize_trip(
             timeout_seconds=req.timeout_seconds,
             candidate_limit=req.candidate_limit,
         )
-        return CPSATItineraryOptimizer(config).solve(problem)
+        res = CPSATItineraryOptimizer(config).solve(problem)
+        if (
+            req.create_proposal
+            and res.solver_status in {SolverStatus.OPTIMAL, SolverStatus.FEASIBLE}
+            and res.validation_report.is_valid
+        ):
+            comp = ItineraryComparisonEngine.compare(
+                original_activities=snapshot.scheduled_activities,
+                revised_activities=res.scheduled_activities,
+                original_budget_minor=snapshot.trip.total_budget_minor,
+                revised_budget_minor=problem.total_budget_minor,
+                original_expenditure_minor=snapshot.budget_summary.projected_total_expenditure_minor,
+                revised_expenditure_minor=res.projected_total_cost_minor,
+                fixed_bookings_preserved=[b.id for b in snapshot.transportation_bookings + snapshot.accommodation_bookings if b.is_locked],
+            )
+            prop = Proposal(
+                trip_id=trip_id,
+                base_version_id=snapshot.trip.active_version_id or "initial",
+                trigger_type=f"optimize_{req.mode.value}",
+                summary=f"Suggested {req.pace} itinerary ({len(res.scheduled_activities)} activities)",
+                proposed_items_json=[a.model_dump(mode="json") for a in res.scheduled_activities],
+                diff_json={
+                    "comparison": comp.model_dump(mode="json"),
+                    "validation_report": res.validation_report.model_dump(mode="json"),
+                    "solver_status": res.solver_status.value,
+                    "constraint_fingerprint": {
+                        "total_budget_minor": snapshot.trip.total_budget_minor,
+                        "num_travellers": snapshot.trip.num_travellers,
+                        "revised_budget_minor": problem.total_budget_minor,
+                    },
+                },
+                status=ProposalStatus.PENDING.value,
+            )
+            db.add(prop)
+            db.commit()
+            db.refresh(prop)
+            res.proposal_id = prop.id
+        return res
 
     return await run_in_threadpool(_run)
 
