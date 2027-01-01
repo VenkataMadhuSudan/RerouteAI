@@ -1,0 +1,377 @@
+"""FastAPI v1 REST API router for Phase 1 endpoints."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+
+from app.agent.memory import ConversationMemory
+from app.agent.orchestrator import AgentOrchestrator
+from app.config import settings
+from app.core.optimizer import CPSATItineraryOptimizer, OptimizerConfig
+from app.core.validator import ConstraintValidator
+from app.db.models import DecisionLog
+from app.db.seed_demo import seed_kerala_demo
+from app.db.session import get_db
+from app.providers.provider_router import ProviderRouter
+from app.schemas.agent import (
+    ChatRequest,
+    ChatResponse,
+    ConversationMessageResponse,
+    ConversationSummary,
+)
+from app.schemas.budget import BudgetSummaryResponse
+from app.schemas.digital_twin import DecisionLogSchema, TripDigitalTwinSnapshot
+from app.schemas.health import TripHealthResponse
+from app.schemas.optimization import (
+    DisruptionEventRequest,
+    DisruptionImpactReport,
+    OptimizationRequest,
+    OptimizationResult,
+    ProposalResponse,
+    RecoverRequest,
+    RecoverResponse,
+    SimulateRequest,
+    SimulateResponse,
+    ValidationReport,
+)
+from app.schemas.trip import TripCreateRequest, TripResponse, TripSummaryResponse, TripUpdateRequest
+from app.schemas.versioning import CreateVersionRequest, ItineraryVersionResponse
+from app.services.digital_twin import DigitalTwinService, TripNotFoundError
+from app.services.disruption_analyzer import DisruptionAnalyzer
+from app.services.problem_builder import ProblemBuilder
+from app.services.proposal_service import ProposalService
+from app.services.recovery_engine import MinimumChangeRecoveryEngine
+from app.services.simulation_engine import WhatIfSimulationEngine
+from app.services.trip_service import TripService
+from app.services.versioning import VersioningService
+
+router = APIRouter()
+
+
+@router.get("/health", tags=["System"])
+def health_check(db: Session = Depends(get_db)) -> dict[str, object]:
+    """Verify API, actual connected database dialect/latency/migration status, and safe AI status."""
+    import time
+    from fastapi import HTTPException
+    from sqlalchemy import inspect
+
+    t0 = time.perf_counter()
+    configured_dialect = "postgresql" if settings.database_url.startswith("postgresql") else "sqlite"
+    try:
+        db.execute(text("SELECT 1"))
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        actual_dialect = db.bind.dialect.name if db.bind is not None else configured_dialect
+        tables = inspect(db.bind).get_table_names() if db.bind is not None else []
+        migration_status = "current" if "alembic_version" in tables else ("schema_initialized" if "trips" in tables else "uninitialized")
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Database connectivity check failed ({type(exc).__name__}).",
+        ) from exc
+
+    ai_status = ProviderRouter.from_settings(settings).get_status_summary()
+    return {
+        "status": "ok",
+        "app": settings.app_name,
+        "environment": settings.app_env,
+        "database": {
+            "configured_dialect": configured_dialect,
+            "dialect": actual_dialect,
+            "connected": True,
+            "migration_status": migration_status,
+            "latency_ms": latency_ms,
+        },
+        "ai": {
+            "primary_provider": settings.llm_provider,
+            "fallback_provider": settings.llm_fallback_provider,
+            "configured": ai_status["ai_available"],
+        },
+        "llm_configured": bool(settings.gemini_api_key or settings.groq_api_key),
+        "ai_capabilities": ai_status,
+    }
+
+
+@router.post(
+    "/demo/kerala",
+    response_model=TripDigitalTwinSnapshot,
+    status_code=status.HTTP_201_CREATED,
+    tags=["Demo"],
+)
+def load_kerala_demo(
+    reset: bool = Query(default=False, description="Reset demo trip to baseline if it already exists."),
+    db: Session = Depends(get_db),
+) -> TripDigitalTwinSnapshot:
+    """Create or load the idempotent 5-day Hyderabad -> Kerala demonstration trip."""
+    trip = seed_kerala_demo(db, reset=reset)
+    return DigitalTwinService.get_snapshot(db, trip.id)
+
+
+@router.post("/trips", response_model=TripResponse, status_code=status.HTTP_201_CREATED, tags=["Trips"])
+def create_trip(req: TripCreateRequest, db: Session = Depends(get_db)) -> TripResponse:
+    """Create a new trip with validated constraints and preferences."""
+    return TripService.create_trip(db, req)
+
+
+@router.get("/trips", response_model=list[TripSummaryResponse], tags=["Trips"])
+def list_trips(db: Session = Depends(get_db)) -> list[TripSummaryResponse]:
+    """List all persisted trips."""
+    return TripService.list_trips(db)
+
+
+@router.get("/trips/{trip_id}", response_model=TripResponse, tags=["Trips"])
+def get_trip(trip_id: str, db: Session = Depends(get_db)) -> TripResponse:
+    """Retrieve a single trip's metadata and preferences."""
+    return TripService.get_trip(db, trip_id)
+
+
+@router.patch("/trips/{trip_id}", response_model=TripResponse, tags=["Trips"])
+def update_trip(trip_id: str, req: TripUpdateRequest, db: Session = Depends(get_db)) -> TripResponse:
+    """Update permitted trip metadata and preferences."""
+    return TripService.update_trip(db, trip_id, req)
+
+
+@router.get("/trips/{trip_id}/digital-twin", response_model=TripDigitalTwinSnapshot, tags=["Digital Twin"])
+def get_digital_twin(trip_id: str, db: Session = Depends(get_db)) -> TripDigitalTwinSnapshot:
+    """Reconstruct and return the complete Trip Digital Twin."""
+    return DigitalTwinService.get_snapshot(db, trip_id)
+
+
+@router.get("/trips/{trip_id}/budget", response_model=BudgetSummaryResponse, tags=["Budget"])
+def get_trip_budget(trip_id: str, db: Session = Depends(get_db)) -> BudgetSummaryResponse:
+    """Retrieve deterministic budget calculations for a trip."""
+    snapshot = DigitalTwinService.get_snapshot(db, trip_id)
+    return snapshot.budget_summary
+
+
+@router.get("/trips/{trip_id}/health", response_model=TripHealthResponse, tags=["Health"])
+def get_trip_health(trip_id: str, db: Session = Depends(get_db)) -> TripHealthResponse:
+    """Retrieve transparent heuristic Trip Health assessment."""
+    snapshot = DigitalTwinService.get_snapshot(db, trip_id)
+    return snapshot.health_assessment
+
+
+@router.get("/trips/{trip_id}/versions", response_model=list[ItineraryVersionResponse], tags=["Versioning"])
+def list_itinerary_versions(trip_id: str, db: Session = Depends(get_db)) -> list[ItineraryVersionResponse]:
+    """List all immutable itinerary versions for a trip."""
+    TripService.get_trip(db, trip_id)
+    return VersioningService.list_versions(db, trip_id)
+
+
+@router.get(
+    "/trips/{trip_id}/versions/{version_id}",
+    response_model=ItineraryVersionResponse,
+    tags=["Versioning"],
+)
+def get_itinerary_version(
+    trip_id: str, version_id: str, db: Session = Depends(get_db)
+) -> ItineraryVersionResponse:
+    """Retrieve a specific immutable itinerary version."""
+    TripService.get_trip(db, trip_id)
+    return VersioningService.get_version(db, trip_id, version_id)
+
+
+@router.post(
+    "/trips/{trip_id}/versions",
+    response_model=ItineraryVersionResponse,
+    status_code=status.HTTP_201_CREATED,
+    tags=["Versioning"],
+)
+def create_itinerary_version(
+    trip_id: str, req: CreateVersionRequest, db: Session = Depends(get_db)
+) -> ItineraryVersionResponse:
+    """Create and atomically activate a new immutable itinerary version with optimistic locking."""
+    from app.db.models import Trip
+    from sqlalchemy import select
+
+    trip = db.execute(select(Trip).where(Trip.id == trip_id)).scalar_one_or_none()
+    if trip is None:
+        raise TripNotFoundError(f"Trip '{trip_id}' not found.")
+    return VersioningService.create_and_activate_version(db, trip, req)
+
+
+# ==============================================================================
+# Phase 2 — Computational Intelligence, Recovery, Simulation & Proposals
+# ==============================================================================
+
+
+@router.post("/trips/{trip_id}/optimize", response_model=OptimizationResult, tags=["Optimization"])
+async def optimize_trip(
+    trip_id: str,
+    req: OptimizationRequest,
+    db: Session = Depends(get_db),
+) -> OptimizationResult:
+    """Run OR-Tools CP-SAT optimization without mutating active trip state."""
+
+    def _run() -> OptimizationResult:
+        snapshot = DigitalTwinService.get_snapshot(db, trip_id)
+        problem = ProblemBuilder.build(db, snapshot, candidate_limit=req.candidate_limit)
+        problem.emergency_reserve_minor = req.emergency_reserve_minor
+        config = OptimizerConfig(
+            mode=req.mode,
+            pace=req.pace,
+            allow_expansion=req.allow_expansion,
+            timeout_seconds=req.timeout_seconds,
+            candidate_limit=req.candidate_limit,
+        )
+        return CPSATItineraryOptimizer(config).solve(problem)
+
+    return await run_in_threadpool(_run)
+
+
+@router.post("/trips/{trip_id}/validate", response_model=ValidationReport, tags=["Validation"])
+def validate_trip_itinerary(trip_id: str, db: Session = Depends(get_db)) -> ValidationReport:
+    """Independently validate the active itinerary against all 12 hard constraints."""
+    snapshot = DigitalTwinService.get_snapshot(db, trip_id)
+    problem = ProblemBuilder.build(db, snapshot)
+    ctx = CPSATItineraryOptimizer._build_validation_context(problem)
+    return ConstraintValidator.validate(snapshot.scheduled_activities, ctx)
+
+
+@router.post(
+    "/trips/{trip_id}/disruptions/analyze",
+    response_model=DisruptionImpactReport,
+    tags=["Disruptions"],
+)
+def analyze_disruption(
+    trip_id: str,
+    event: DisruptionEventRequest,
+    db: Session = Depends(get_db),
+) -> DisruptionImpactReport:
+    """Analyze a disruption event against an isolated snapshot without mutating active state."""
+    snapshot = DigitalTwinService.get_snapshot(db, trip_id)
+    working = DigitalTwinService.clone_snapshot(snapshot)
+    return DisruptionAnalyzer.analyze(working, event)
+
+
+@router.post("/trips/{trip_id}/recover", response_model=RecoverResponse, tags=["Disruptions"])
+async def recover_from_disruption(
+    trip_id: str,
+    req: RecoverRequest,
+    db: Session = Depends(get_db),
+) -> RecoverResponse:
+    """Run minimum-change disruption recovery and create a pending Proposal (active state unchanged)."""
+    return await run_in_threadpool(MinimumChangeRecoveryEngine.recover, db, trip_id, req)
+
+
+@router.post("/trips/{trip_id}/simulate", response_model=SimulateResponse, tags=["Simulation"])
+async def simulate_what_if(
+    trip_id: str,
+    req: SimulateRequest,
+    db: Session = Depends(get_db),
+) -> SimulateResponse:
+    """Run an isolated What-If simulation without modifying any active trip state."""
+    return await run_in_threadpool(WhatIfSimulationEngine.simulate, db, trip_id, req)
+
+
+@router.get("/trips/{trip_id}/proposals", response_model=list[ProposalResponse], tags=["Proposals"])
+def list_proposals(trip_id: str, db: Session = Depends(get_db)) -> list[ProposalResponse]:
+    """List all recovery proposals for a trip."""
+    TripService.get_trip(db, trip_id)
+    return ProposalService.list_proposals(db, trip_id)
+
+
+@router.get(
+    "/trips/{trip_id}/proposals/{proposal_id}",
+    response_model=ProposalResponse,
+    tags=["Proposals"],
+)
+def get_proposal(trip_id: str, proposal_id: str, db: Session = Depends(get_db)) -> ProposalResponse:
+    """Retrieve a specific recovery proposal."""
+    TripService.get_trip(db, trip_id)
+    return ProposalService.get_proposal(db, trip_id, proposal_id)
+
+
+@router.post(
+    "/trips/{trip_id}/proposals/{proposal_id}/approve",
+    response_model=ItineraryVersionResponse,
+    tags=["Proposals"],
+)
+def approve_proposal(
+    trip_id: str, proposal_id: str, db: Session = Depends(get_db)
+) -> ItineraryVersionResponse:
+    """Atomically approve a pending proposal, revalidate, and activate a new immutable version."""
+    return ProposalService.approve_proposal(db, trip_id, proposal_id)
+
+
+@router.post(
+    "/trips/{trip_id}/proposals/{proposal_id}/reject",
+    response_model=ProposalResponse,
+    tags=["Proposals"],
+)
+def reject_proposal(
+    trip_id: str, proposal_id: str, db: Session = Depends(get_db)
+) -> ProposalResponse:
+    """Reject a pending proposal without modifying active itinerary."""
+    return ProposalService.reject_proposal(db, trip_id, proposal_id)
+
+
+# ==============================================================================
+# Phase 3 — Agentic AI Chat, Conversations, Decisions & AI Status
+# ==============================================================================
+
+
+@router.get("/ai/status", tags=["AI Agent"])
+def get_ai_status() -> dict[str, object]:
+    """Return safe AI provider configuration and capability status (never exposes secrets)."""
+    return ProviderRouter.from_settings(settings).get_status_summary()
+
+
+@router.post("/trips/{trip_id}/chat", response_model=ChatResponse, tags=["AI Agent"])
+async def chat_with_trip_agent(
+    trip_id: str,
+    req: ChatRequest,
+    db: Session = Depends(get_db),
+) -> ChatResponse:
+    """Interact with the Reroute AI grounded tool-calling travel orchestrator."""
+    orchestrator = AgentOrchestrator()
+    return await orchestrator.handle_chat(db, trip_id, req)
+
+
+@router.get(
+    "/trips/{trip_id}/conversations",
+    response_model=list[ConversationSummary],
+    tags=["AI Agent"],
+)
+def list_trip_conversations(trip_id: str, db: Session = Depends(get_db)) -> list[ConversationSummary]:
+    """List all persisted AI conversations for a trip."""
+    TripService.get_trip(db, trip_id)
+    return [ConversationSummary(**c) for c in ConversationMemory.list_conversations(db, trip_id)]
+
+
+@router.get(
+    "/trips/{trip_id}/conversations/{conversation_id}/messages",
+    response_model=list[ConversationMessageResponse],
+    tags=["AI Agent"],
+)
+def get_conversation_messages(
+    trip_id: str,
+    conversation_id: str,
+    db: Session = Depends(get_db),
+) -> list[ConversationMessageResponse]:
+    """Retrieve persisted messages for a specific trip conversation."""
+    TripService.get_trip(db, trip_id)
+    return [
+        ConversationMessageResponse(**m)
+        for m in ConversationMemory.get_conversation_messages(db, trip_id, conversation_id)
+    ]
+
+
+@router.get("/trips/{trip_id}/decisions", response_model=list[DecisionLogSchema], tags=["AI Agent"])
+def list_trip_decisions(trip_id: str, db: Session = Depends(get_db)) -> list[DecisionLogSchema]:
+    """Retrieve chronological explainable decision logs for a trip."""
+    TripService.get_trip(db, trip_id)
+    from sqlalchemy import select
+
+    rows = (
+        db.execute(
+            select(DecisionLog)
+            .where(DecisionLog.trip_id == trip_id)
+            .order_by(DecisionLog.created_at.desc())
+        )
+        .scalars()
+        .all()
+    )
+    return [DecisionLogSchema.model_validate(r) for r in rows]
