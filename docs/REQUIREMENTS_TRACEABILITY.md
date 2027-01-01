@@ -1,0 +1,28 @@
+# Requirements Traceability Matrix — Reroute AI
+
+Maps every Core Product Requirement and Innovation Pillar to its responsible module, implementation phase, and acceptance test.
+
+| Req ID | Requirement | Backend / Frontend Module | Phase | Acceptance Test |
+| :--- | :--- | :--- | :--- | :--- |
+| **FR-01** | Personalized trip creation | `trips` router, `TwinSvc`, `/new` Wizard | P1 / P4 | `test_create_trip_and_demo_seed` |
+| **FR-02** | Day-by-day itinerary generation | `CPSATOptimizer`, Timeline UI | P2 / P4 | `test_initial_schedule_feasibility` |
+| **FR-03** | Activity scheduling (hours, duration, travel) | `CPSATOptimizer`, `TravelTimeMatrix` | P2 | `test_sequence_dependent_travel_time` |
+| **FR-04** | Route optimization | `CPSATOptimizer` (`AddCircuit`), Leaflet Map | P2 / P4 | `test_route_minimizes_travel_time` |
+| **FR-05** | Transport & accommodation management | `TransportLeg`, `Accommodation` models | P1 | `test_fixed_booking_locks` |
+| **FR-06** | Daily & total budget calculation | `BudgetCalculator`, Recharts Analytics | P1 / P4 | `test_deterministic_budget_math` |
+| **FR-07** | Dynamic constraint modification | `PATCH /constraints`, `ConstraintValidator` | P2 / P3 | `test_constraint_update_triggers_validation` |
+| **FR-08** | Scheduling conflict detection | `ConstraintValidator` | P2 | `test_independent_validator_catches_overlap` |
+| **FR-09** | Disruption detection & impact analysis | `DisruptionAnalyzer` | P3 | `test_disruption_impact_cascade` |
+| **FR-10** | Alternative activity discovery | `CatalogService`, `search_candidate_activities` | P1 / P3 | `test_indoor_backup_discovery` |
+| **FR-11** | Intelligent minimum-change replanning | `CPSATOptimizer` (`minimum_change`), Diff UI | P2 / P4 | `test_minimum_change_preservation` |
+| **FR-12** | Natural-language trip interaction | `AgentOrchestrator`, AI Assistant Drawer | P3 / P4 | `test_chat_disruption_recovery_flow` |
+| **FR-13** | Interactive trip dashboard | Next.js 6-Screen Workspace (`/trips/[id]`) | P4 | E2E Browser Smoke Test |
+| **FR-14** | Backup activity recommendations | `CatalogService`, Backup Drawer | P1 / P5 | `test_backup_recommendations_per_day` |
+| **FR-15** | Persistent trip state & decision history | SQLite (`ItineraryVersion`, `DecisionRecord`) | P1 / P3 | `test_immutable_version_history` |
+| **Pillar 1** | Agentic AI Orchestrator | `AgentOrchestrator` + 9 Tools | P3 | `test_bounded_tool_iterations` |
+| **Pillar 2** | Trip Digital Twin | `TwinSvc` + SQLAlchemy models | P1 | `test_digital_twin_completeness` |
+| **Pillar 3** | Constraint-Based Optimization (CP-SAT) | `CPSATOptimizer` + `InfeasibilityReport` | P2 | `test_infeasible_budget_returns_diagnostic` |
+| **Pillar 4** | Minimum-Change Disruption Recovery | `DisruptionAnalyzer` + `ProposalService` | P3 | `test_scenario_a_b_c_recovery` |
+| **Pillar 5** | What-If Simulation | `SimulationEngine` | P3 | `test_what_if_simulation_non_destructive` |
+| **Pillar 6** | Explainable Decision Intelligence | `DecisionRecord` + Decision History UI | P3 / P4 | `test_decision_record_populated` |
+| **Pillar 7** | Trip Health Score (0–100) | `TripHealthService` + Health Card | P1 / P4 | `test_health_score_bounds_and_breakdown` |
