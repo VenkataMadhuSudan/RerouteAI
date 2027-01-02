@@ -5,9 +5,15 @@ import type {
   ChatResponse,
   ConversationMessage,
   ConversationSummary,
+  DecisionLogItem,
   ItineraryVersion,
   OptimizationResult,
   ProposalResponse,
+  RecoverRequest,
+  RecoverResponse,
+  SimulateRequest,
+  SimulateResponse,
+  SimulationHistoryItem,
   TravelPace,
   TripCreateRequest,
   TripDigitalTwin,
@@ -143,6 +149,17 @@ export const apiClient = {
       body: JSON.stringify({ preferences }),
     }),
 
+  renameTrip: (tripId: string, title: string) =>
+    request<TripResponse>(`/trips/${tripId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
+    }),
+
+  deleteTrip: (tripId: string) =>
+    request<{ deleted: boolean; trip_id: string }>(`/trips/${tripId}`, {
+      method: "DELETE",
+    }),
+
   listProposals: (tripId: string, signal?: AbortSignal) =>
     request<ProposalResponse[]>(`/trips/${tripId}/proposals`, { signal }),
 
@@ -177,4 +194,29 @@ export const apiClient = {
     request<ConversationMessage[]>(`/trips/${tripId}/conversations/${conversationId}/messages`, {
       signal,
     }),
+
+  simulateScenario: (tripId: string, payload: SimulateRequest, signal?: AbortSignal) =>
+    request<SimulateResponse>(`/trips/${tripId}/simulate`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 25000,
+      signal,
+    }),
+
+  recoverFromDisruption: (tripId: string, payload: RecoverRequest, signal?: AbortSignal) =>
+    request<RecoverResponse>(`/trips/${tripId}/recover`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+      timeoutMs: 25000,
+      signal,
+    }),
+
+  listSimulations: (tripId: string, signal?: AbortSignal) =>
+    request<SimulationHistoryItem[]>(`/trips/${tripId}/simulations`, { signal }),
+
+  listDecisions: (tripId: string, signal?: AbortSignal) =>
+    request<DecisionLogItem[]>(`/trips/${tripId}/decisions`, { signal }),
+
+  listVersions: (tripId: string, signal?: AbortSignal) =>
+    request<ItineraryVersion[]>(`/trips/${tripId}/versions`, { signal }),
 };

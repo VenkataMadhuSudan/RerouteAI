@@ -104,4 +104,66 @@ describe("LandingPage and MyTripsSection", () => {
       expect(pushMock).toHaveBeenCalledWith("/trips/demo-uuid-1");
     });
   });
+
+  it("supports three-dot Rename and Delete with confirmation while protecting demo trip", async () => {
+    vi.spyOn(apiClient, "listTrips").mockResolvedValue([
+      {
+        id: "demo-1",
+        title: "Kerala 5-Day Group Escape (Demo)",
+        origin: "Hyderabad",
+        destination: "Kerala",
+        start_date: "2027-02-10",
+        end_date: "2027-02-14",
+        duration_days: 5,
+        num_travellers: 5,
+        total_budget_minor: 3750000,
+        currency: "INR",
+        active_version_id: "v-1",
+        is_demo: true,
+        provenance: "curated",
+        created_at: "2027-01-01T00:00:00Z",
+      },
+      {
+        id: "user-1",
+        title: "Something",
+        origin: "Hyderabad",
+        destination: "Kerala",
+        start_date: "2027-02-10",
+        end_date: "2027-02-14",
+        duration_days: 5,
+        num_travellers: 5,
+        total_budget_minor: 4000000,
+        currency: "INR",
+        active_version_id: null,
+        is_demo: false,
+        provenance: "curated",
+        created_at: "2027-01-01T00:00:00Z",
+      },
+    ]);
+    const renameSpy = vi.spyOn(apiClient, "renameTrip").mockResolvedValue({} as never);
+    const deleteSpy = vi.spyOn(apiClient, "deleteTrip").mockResolvedValue({ deleted: true, trip_id: "user-1" });
+
+    renderWithQuery(<MyTripsSection />);
+    await waitFor(() => expect(screen.getByText("Something")).toBeInTheDocument());
+
+    // Demo trip delete is protected
+    fireEvent.click(screen.getByRole("button", { name: "Trip actions for Kerala 5-Day Group Escape (Demo)" }));
+    const demoDelete = screen.getByRole("menuitem", { name: /delete \(demo protected\)/i });
+    expect(demoDelete).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Trip actions for Kerala 5-Day Group Escape (Demo)" }));
+
+    // User trip Rename
+    fireEvent.click(screen.getByRole("button", { name: "Trip actions for Something" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /rename trip/i }));
+    fireEvent.change(screen.getByLabelText("New trip name"), { target: { value: "Munnar Family Trip" } });
+    fireEvent.click(screen.getByRole("button", { name: /save name/i }));
+    await waitFor(() => expect(renameSpy).toHaveBeenCalledWith("user-1", "Munnar Family Trip"));
+
+    // User trip Delete with confirmation
+    fireEvent.click(screen.getByRole("button", { name: "Trip actions for Something" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^delete trip$/i }));
+    expect(screen.getByText(/permanently delete "Something"/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delete trip" }));
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith("user-1"));
+  });
 });

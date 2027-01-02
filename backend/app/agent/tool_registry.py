@@ -73,6 +73,7 @@ class DisruptionArgs(BaseModel):
     budget_reduction_minor: int | None = Field(default=None, ge=0)
     affected_day_index: int | None = Field(default=None, ge=0)
     extra_duration_min: int | None = Field(default=None, ge=0, le=720)
+    new_interests: list[str] | None = None
     confirmed_closure: bool = True
 
 
@@ -251,6 +252,7 @@ def _to_event(args: DisruptionArgs) -> DisruptionEventRequest:
         budget_reduction_minor=args.budget_reduction_minor,
         affected_day_index=args.affected_day_index,
         extra_duration_min=args.extra_duration_min,
+        new_interests=args.new_interests,
         confirmed_closure=args.confirmed_closure,
         provenance=DataProvenance.SIMULATED,
     )
@@ -292,6 +294,9 @@ def _tool_simulate_scenario(db: Session, trip_id: str, args: BaseModel) -> dict[
         "active_state_modified": sim.active_state_modified,
         "impact_summary": sim.impact_report.summary,
         "comparison": sim.comparison.model_dump(mode="json"),
+        "infeasibility_diagnostics": sim.infeasibility_diagnostics,
+        "suggested_relaxations": sim.suggested_relaxations,
+        "budget_diagnostics": sim.budget_diagnostics,
         "provenance": [sim.provenance.value],
     }
 
@@ -414,21 +419,21 @@ TOOL_REGISTRY: dict[str, RegisteredTool] = {
     ),
     "analyze_disruption": RegisteredTool(
         name="analyze_disruption",
-        description="Analyze the impact of a disruption event without modifying the active itinerary.",
+        description="Inspect which bookings or activities are directly/indirectly affected by a disruption without running optimization or modifying trip state. Use simulate_scenario instead when asked 'What happens if...' or 'Can we reduce budget...'.",
         args_model=DisruptionArgs,
         side_effect=ToolSideEffectClass.READ_ONLY,
         handler=_tool_analyze_disruption,
     ),
     "recover_itinerary": RegisteredTool(
         name="recover_itinerary",
-        description="Compute a minimum-change recovery plan for a disruption and create a PENDING proposal requiring explicit user approval.",
+        description="Compute a minimum-change recovery plan to fix a disruption and create a PENDING proposal requiring explicit user approval.",
         args_model=DisruptionArgs,
         side_effect=ToolSideEffectClass.CREATES_PENDING_PROPOSAL,
         handler=_tool_recover_itinerary,
     ),
     "simulate_scenario": RegisteredTool(
         name="simulate_scenario",
-        description="Run an isolated What-If simulation (e.g., rain closure or budget cut) without modifying active trip state.",
+        description="Run an isolated What-If simulation using CP-SAT to test hypothetical outcomes or feasibility (e.g., 'What happens if an activity is cancelled?', 'Can we reduce our budget to X?', 'What if it rains on Day 2?') without modifying active trip state.",
         args_model=DisruptionArgs,
         side_effect=ToolSideEffectClass.CREATES_SIMULATION,
         handler=_tool_simulate_scenario,

@@ -12,9 +12,11 @@ from app.core.optimizer import CPSATItineraryOptimizer, OptimizerConfig
 from app.db.models import SimulationResult
 from app.schemas.common import DataProvenance
 from app.schemas.optimization import (
+    DisruptionType,
     OptimizationMode,
     SimulateRequest,
     SimulateResponse,
+    SolverStatus,
 )
 from app.services.digital_twin import DigitalTwinService
 from app.services.disruption_analyzer import DisruptionAnalyzer
@@ -75,6 +77,35 @@ class WhatIfSimulationEngine:
         db.commit()
         db.refresh(sim_row)
 
+        # 6. Compute budget diagnostics dynamically for budget/infeasibility transparency
+        budget_diag = None
+        if req.event.disruption_type == DisruptionType.BUDGET_REDUCTION or opt_result.solver_status in {
+            SolverStatus.INFEASIBLE,
+            SolverStatus.UNKNOWN,
+        }:
+            req_budget = problem.total_budget_minor
+            orig_proj = isolated.budget_summary.projected_total_expenditure_minor
+            locked_orig_ids = {oa.activity_id for oa in problem.original_assignments if oa.is_locked}
+            mandatory_act_cost = sum(
+                c.cost_total_minor
+                for c in problem.candidates
+                if c.is_mandatory or c.activity_id in problem.pinned_activity_ids or c.activity_id in locked_orig_ids
+            )
+            fixed_commitments = problem.fixed_non_activity_cost_minor + mandatory_act_cost
+            reserve = problem.emergency_reserve_minor
+            min_protected_funding = fixed_commitments + reserve
+            budget_diag = {
+                "requested_budget_minor": req_budget,
+                "current_projected_expenditure_minor": orig_proj,
+                "projected_shortfall_minor": max(0, orig_proj - req_budget),
+                "fixed_commitments_minor": fixed_commitments,
+                "protected_emergency_reserve_minor": reserve,
+                "minimum_protected_funding_minor": min_protected_funding,
+                "minimum_funding_shortfall_minor": max(0, min_protected_funding - req_budget),
+                "is_proven_minimum": False,
+                "currency": isolated.trip.currency,
+            }
+
         return SimulateResponse(
             simulation_id=sim_row.id,
             base_version_id=sim_row.base_version_id,
@@ -83,6 +114,11 @@ class WhatIfSimulationEngine:
             solver_status=opt_result.solver_status,
             validation_report=opt_result.validation_report,
             comparison=comparison,
+            scheduled_activities=opt_result.scheduled_activities,
+            solver_runtime_ms=opt_result.solver_runtime_ms,
+            infeasibility_diagnostics=opt_result.infeasibility_diagnostics,
+            suggested_relaxations=opt_result.suggested_relaxations,
+            budget_diagnostics=budget_diag,
             active_state_modified=False,
             provenance=DataProvenance.SIMULATED,
         )

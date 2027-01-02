@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.db.models import Trip, TripPreferences
+from app.db.models import IdempotencyRecord, Trip, TripPreferences
 from app.schemas.common import DataProvenance
 from app.schemas.trip import TripCreateRequest, TripResponse, TripSummaryResponse, TripUpdateRequest
 from app.services.digital_twin import DigitalTwinService, TripNotFoundError
+from app.services.versioning import VersionConflictError
 
 
 class TripService:
@@ -108,3 +109,16 @@ class TripService:
         db.commit()
         db.refresh(trip)
         return DigitalTwinService.build_trip_response(db, trip)
+
+    @staticmethod
+    def delete_trip(db: Session, trip_id: str) -> None:
+        """Delete a non-demo trip and its dependent records inside a transaction."""
+        trip = db.execute(select(Trip).where(Trip.id == trip_id)).scalar_one_or_none()
+        if trip is None:
+            raise TripNotFoundError(f"Trip '{trip_id}' not found.")
+        if trip.is_demo:
+            raise VersionConflictError("The canonical demonstration trip cannot be deleted.")
+
+        db.execute(delete(IdempotencyRecord).where(IdempotencyRecord.trip_id == trip_id))
+        db.delete(trip)
+        db.commit()

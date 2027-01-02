@@ -14,11 +14,11 @@ Maps every Core Product Requirement and Innovation Pillar to its responsible mod
 | **FR-08** | Scheduling conflict detection | `ConstraintValidator` | P2 | `test_independent_validator_catches_overlap` |
 | **FR-09** | Disruption detection & impact analysis | `DisruptionAnalyzer` | P3 | `test_disruption_impact_cascade` |
 | **FR-10** | Alternative activity discovery | `CatalogService`, `search_candidate_activities` | P1 / P3 | `test_indoor_backup_discovery` |
-| **FR-11** | Intelligent minimum-change replanning | `CPSATOptimizer` (`minimum_change`), Diff UI | P2 / P4 | `test_minimum_change_preservation` |
+| **FR-11** | Intelligent minimum-change replanning | `CPSATOptimizer` (`minimum_change`), `ItineraryComparisonView` | P2 / P4.3 | `test_minimum_change_preservation`, `phase_4_3_disruption.test.tsx` |
 | **FR-12** | Natural-language trip interaction | `AgentOrchestrator`, `AIAssistantDrawer` | P3 / P4.2 | `test_chat_disruption_recovery_flow`, `workspace_phase4_2.test.tsx` |
-| **FR-13** | Interactive trip dashboard | Next.js Flagship Workspace (`/trips/[id]`) | P4.2 | `workspace_phase4_2.test.tsx`, Playwright Visual QA |
-| **FR-14** | Backup activity recommendations | `CatalogService`, Backup Drawer | P1 / P5 | `test_backup_recommendations_per_day` |
-| **FR-15** | Persistent trip state & decision history | SQLite (`ItineraryVersion`, `DecisionRecord`) | P1 / P3 | `test_immutable_version_history` |
+| **FR-13** | Interactive trip dashboard | Next.js Flagship Workspace (`/trips/[id]`, `/simulate`, `/decisions`) | P4.3 | `workspace_phase4_2.test.tsx`, `phase_4_3_disruption.test.tsx`, Playwright E2E |
+| **FR-14** | Backup activity recommendations | `CatalogService`, `ScenarioSelector` / `discover_activities` | P1 / P4.3 | `test_indoor_backup_discovery` |
+| **FR-15** | Persistent trip state & decision history | `ItineraryVersion`, `DecisionLog`, `/trips/[id]/decisions` | P1 / P4.3 | `test_immutable_version_history`, `test_recover_approve_reject_duplicate_and_stale_409` |
 | **Pillar 1** | Agentic AI Orchestrator | `AgentOrchestrator` + 9 Tools | P3 | `test_bounded_tool_iterations` |
 | **Pillar 2** | Trip Digital Twin | `TwinSvc` + SQLAlchemy models | P1 | `test_digital_twin_completeness` |
 | **Pillar 3** | Constraint-Based Optimization (CP-SAT) | `CPSATOptimizer` + `InfeasibilityReport` | P2 | `test_infeasible_budget_returns_diagnostic` |

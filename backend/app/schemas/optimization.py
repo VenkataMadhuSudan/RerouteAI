@@ -186,5 +186,10 @@ class SimulateResponse(BaseModel):
     solver_status: SolverStatus
     validation_report: ValidationReport
     comparison: ItineraryComparisonDiff
+    scheduled_activities: list[ScheduledActivitySchema] = Field(default_factory=list)
+    solver_runtime_ms: float = 0.0
+    infeasibility_diagnostics: list[str] = Field(default_factory=list)
+    suggested_relaxations: list[str] = Field(default_factory=list)
+    budget_diagnostics: dict[str, Any] | None = None
     active_state_modified: bool = False
     provenance: DataProvenance = DataProvenance.SIMULATED

@@ -310,3 +310,124 @@ export interface AIStatusSummary {
   primary: { provider: string; model: string; configured: boolean; status: string };
   fallback?: { provider: string; model: string; configured: boolean; status: string } | null;
 }
+
+export type DisruptionType =
+  | "transport_delay"
+  | "transport_cancellation"
+  | "activity_cancellation"
+  | "venue_closure"
+  | "weather_disruption"
+  | "budget_reduction"
+  | "activity_overrun"
+  | "preference_change";
+
+export interface DisruptionEventRequest {
+  disruption_type: DisruptionType;
+  description: string;
+  target_id?: string | null;
+  delay_minutes?: number | null;
+  budget_reduction_minor?: number | null;
+  new_budget_minor?: number | null;
+  affected_day_index?: number | null;
+  extra_duration_min?: number | null;
+  new_interests?: string[] | null;
+  confirmed_closure?: boolean;
+  provenance?: DataProvenance;
+}
+
+export interface DisruptionImpactReport {
+  disruption_type: DisruptionType;
+  directly_affected_entity?: string | null;
+  impacted_day_indices: number[];
+  updated_arrival_min_day0?: number | null;
+  updated_departure_min_last_day?: number | null;
+  affected_activity_ids: string[];
+  unaffected_activity_ids: string[];
+  protected_booking_ids: string[];
+  estimated_financial_impact_minor: number;
+  is_advisory_only: boolean;
+  summary: string;
+  warnings: string[];
+  provenance: DataProvenance;
+}
+
+export interface BudgetDiagnostics {
+  requested_budget_minor: number;
+  current_projected_expenditure_minor: number;
+  projected_shortfall_minor: number;
+  fixed_commitments_minor: number;
+  protected_emergency_reserve_minor: number;
+  minimum_protected_funding_minor: number;
+  minimum_funding_shortfall_minor: number;
+  is_proven_minimum: boolean;
+  currency: string;
+}
+
+export interface SimulateRequest {
+  event: DisruptionEventRequest;
+  timeout_seconds?: number;
+}
+
+export interface SimulateResponse {
+  simulation_id: string;
+  base_version_id?: string | null;
+  applied_event: DisruptionEventRequest;
+  impact_report: DisruptionImpactReport;
+  solver_status: OptimizationResult["solver_status"];
+  validation_report: {
+    is_valid: boolean;
+    checks_run: string[];
+    violations: Array<{ rule: string; severity: string; message: string }>;
+    summary: string;
+  };
+  comparison: ItineraryComparisonDiff;
+  scheduled_activities: ScheduledActivity[];
+  solver_runtime_ms: number;
+  infeasibility_diagnostics: string[];
+  suggested_relaxations: string[];
+  budget_diagnostics?: BudgetDiagnostics | null;
+  active_state_modified: boolean;
+  provenance: DataProvenance;
+}
+
+export interface RecoverRequest {
+  event: DisruptionEventRequest;
+  timeout_seconds?: number;
+  allow_expansion?: boolean;
+}
+
+export interface RecoverResponse {
+  impact_report: DisruptionImpactReport;
+  optimization_result: OptimizationResult;
+  proposal?: ProposalResponse | null;
+  recovery_stage_used?: string | null;
+  active_state_modified: boolean;
+}
+
+export interface SimulationHistoryItem {
+  id: string;
+  trip_id: string;
+  base_version_id?: string | null;
+  scenario_type: string;
+  parameters: Record<string, unknown>;
+  comparison_diff: ItineraryComparisonDiff;
+  provenance: DataProvenance;
+  created_at: string;
+}
+
+export interface DecisionLogItem {
+  id: string;
+  trip_id: string;
+  version_id?: string | null;
+  proposal_id?: string | null;
+  trigger: string;
+  input_summary: Record<string, unknown>;
+  tools_executed: string[];
+  affected_activities: string[];
+  proposed_changes: Record<string, unknown>;
+  validation_results: Record<string, unknown>;
+  cost_delta_minor: number;
+  sources: string[];
+  approval_status: string;
+  created_at: string;
+}

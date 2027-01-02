@@ -133,6 +133,13 @@ def update_trip(trip_id: str, req: TripUpdateRequest, db: Session = Depends(get_
     return TripService.update_trip(db, trip_id, req)
 
 
+@router.delete("/trips/{trip_id}", tags=["Trips"])
+def delete_trip(trip_id: str, db: Session = Depends(get_db)) -> dict[str, object]:
+    """Delete a non-demo trip and its dependent records."""
+    TripService.delete_trip(db, trip_id)
+    return {"deleted": True, "trip_id": trip_id}
+
+
 @router.get("/trips/{trip_id}/digital-twin", response_model=TripDigitalTwinSnapshot, tags=["Digital Twin"])
 def get_digital_twin(trip_id: str, db: Session = Depends(get_db)) -> TripDigitalTwinSnapshot:
     """Reconstruct and return the complete Trip Digital Twin."""
@@ -306,6 +313,38 @@ async def simulate_what_if(
 ) -> SimulateResponse:
     """Run an isolated What-If simulation without modifying any active trip state."""
     return await run_in_threadpool(WhatIfSimulationEngine.simulate, db, trip_id, req)
+
+
+@router.get("/trips/{trip_id}/simulations", tags=["Simulation"])
+def list_trip_simulations(trip_id: str, db: Session = Depends(get_db)) -> list[dict[str, object]]:
+    """Retrieve recent isolated What-If simulation records for a trip."""
+    TripService.get_trip(db, trip_id)
+    from sqlalchemy import select
+    from app.db.models import SimulationResult
+
+    rows = (
+        db.execute(
+            select(SimulationResult)
+            .where(SimulationResult.trip_id == trip_id)
+            .order_by(SimulationResult.created_at.desc())
+            .limit(20)
+        )
+        .scalars()
+        .all()
+    )
+    return [
+        {
+            "id": r.id,
+            "trip_id": r.trip_id,
+            "base_version_id": r.base_version_id,
+            "scenario_type": r.scenario_type,
+            "parameters": r.parameters,
+            "comparison_diff": r.comparison_diff,
+            "provenance": r.provenance,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rows
+    ]
 
 
 @router.get("/trips/{trip_id}/proposals", response_model=list[ProposalResponse], tags=["Proposals"])

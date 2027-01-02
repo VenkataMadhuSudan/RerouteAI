@@ -8,6 +8,8 @@ import {
   ArrowLeft,
   Bot,
   CalendarDays,
+  FlaskConical,
+  History,
   Info,
   LayoutGrid,
   Map as MapIcon,
@@ -174,31 +176,49 @@ export default function TripWorkspacePage({
                 </div>
               )}
 
-              {/* WORKSPACE TABS */}
+              {/* WORKSPACE TABS + FLAGSHIP ACTIONS */}
               <nav
                 aria-label="Trip workspace sections"
-                className="flex flex-wrap gap-2 border-b border-slate-200 pb-3"
+                className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3"
               >
-                {[
-                  { id: "overview" as const, label: "Overview", icon: <LayoutGrid className="h-4 w-4" /> },
-                  { id: "itinerary" as const, label: "Itinerary & Map", icon: <CalendarDays className="h-4 w-4" /> },
-                  { id: "budget" as const, label: "Budget", icon: <Wallet className="h-4 w-4" /> },
-                  { id: "bookings" as const, label: "Bookings", icon: <TrainFront className="h-4 w-4" /> },
-                ].map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
-                      activeTab === tab.id
-                        ? "bg-[#102A43] text-white"
-                        : "bg-white text-[#64748B] hover:bg-slate-100 hover:text-[#102A43]"
-                    }`}
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    { id: "overview" as const, label: "Overview", icon: <LayoutGrid className="h-4 w-4" /> },
+                    { id: "itinerary" as const, label: "Itinerary & Map", icon: <CalendarDays className="h-4 w-4" /> },
+                    { id: "budget" as const, label: "Budget", icon: <Wallet className="h-4 w-4" /> },
+                    { id: "bookings" as const, label: "Bookings", icon: <TrainFront className="h-4 w-4" /> },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
+                        activeTab === tab.id
+                          ? "bg-[#102A43] text-white"
+                          : "bg-white text-[#64748B] hover:bg-slate-100 hover:text-[#102A43]"
+                      }`}
+                    >
+                      {tab.icon}
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    href={`/trips/${twin.trip.id}/simulate`}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#087F8C]/40 bg-[#E6F4F5]/60 px-3.5 py-2 text-xs font-semibold text-[#087F8C] transition-colors hover:bg-[#087F8C] hover:text-white sm:text-sm"
                   >
-                    {tab.icon}
-                    {tab.label}
-                  </button>
-                ))}
+                    <FlaskConical className="h-4 w-4" aria-hidden="true" />
+                    What-if Lab
+                  </Link>
+                  <Link
+                    href={`/trips/${twin.trip.id}/decisions`}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#102A43] transition-colors hover:bg-slate-100 sm:text-sm"
+                  >
+                    <History className="h-4 w-4 text-[#087F8C]" aria-hidden="true" />
+                    Decisions
+                  </Link>
+                </div>
               </nav>
 
               {/* FINANCIAL SUMMARY ROW (Overview & Budget) */}
