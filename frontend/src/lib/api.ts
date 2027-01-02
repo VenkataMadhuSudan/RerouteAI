@@ -1,5 +1,10 @@
 import type {
+  ActivityBackupGroup,
+  ActivityDiscoveryResponse,
   AIStatusSummary,
+  BookingCreatePayload,
+  BookingMutationResult,
+  BookingUpdatePayload,
   BudgetSummary,
   ChatRequest,
   ChatResponse,
@@ -7,6 +12,7 @@ import type {
   ConversationSummary,
   DayRoutePlan,
   DecisionLogItem,
+  DestinationResolutionResult,
   ItineraryVersion,
   OptimizationResult,
   ProposalResponse,
@@ -227,4 +233,51 @@ export const apiClient = {
 
   getTripRoutes: (tripId: string, signal?: AbortSignal) =>
     request<DayRoutePlan[]>(`/trips/${tripId}/routes`, { timeoutMs: 15000, signal }),
+
+  resolveDestination: (query: string, limit = 5, signal?: AbortSignal) =>
+    request<DestinationResolutionResult>(
+      `/destinations/resolve?query=${encodeURIComponent(query)}&limit=${limit}`,
+      { timeoutMs: 12000, signal },
+    ),
+
+  discoverActivities: (
+    params: {
+      destination: string;
+      lat?: number | null;
+      lon?: number | null;
+      interests?: string[];
+      budget_per_person_minor?: number | null;
+      limit?: number;
+    },
+    signal?: AbortSignal,
+  ) =>
+    request<ActivityDiscoveryResponse>("/destinations/discover", {
+      method: "POST",
+      body: JSON.stringify(params),
+      timeoutMs: 20000,
+      signal,
+    }),
+
+  createBooking: (tripId: string, payload: BookingCreatePayload) =>
+    request<BookingMutationResult>(`/trips/${tripId}/bookings`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateBooking: (tripId: string, bookingId: string, payload: BookingUpdatePayload) =>
+    request<BookingMutationResult>(`/trips/${tripId}/bookings/${bookingId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteBooking: (tripId: string, bookingId: string) =>
+    request<{ deleted: boolean; booking_id: string }>(`/trips/${tripId}/bookings/${bookingId}`, {
+      method: "DELETE",
+    }),
+
+  getTripBackups: (tripId: string, activityId?: string, signal?: AbortSignal) =>
+    request<ActivityBackupGroup[]>(
+      `/trips/${tripId}/backups${activityId ? `?activity_id=${encodeURIComponent(activityId)}` : ""}`,
+      { signal },
+    ),
 };

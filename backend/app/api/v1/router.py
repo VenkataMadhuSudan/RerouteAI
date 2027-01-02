@@ -522,3 +522,152 @@ def get_external_providers_status() -> dict[str, object]:
         },
         "ai": ProviderRouter.from_settings(settings).get_status_summary(),
     }
+
+
+# ==============================================================================
+# Phase 5.2 — Destination Intelligence, Activity Discovery, Bookings & Backups
+# ==============================================================================
+
+
+@router.get("/destinations/resolve", tags=["Destinations"])
+async def resolve_destination(
+    query: str = Query(..., min_length=2, max_length=120),
+    limit: int = Query(default=5, ge=1, le=10),
+) -> dict[str, object]:
+    """Resolve a destination query via Nominatim + curated metadata without search-as-you-type."""
+    from app.services.destination_resolver import DestinationResolver
+
+    res = await run_in_threadpool(DestinationResolver.resolve, query, limit=limit)
+    return res.model_dump(mode="json")
+
+
+@router.get("/destinations/discover", tags=["Destinations"])
+async def discover_destination_activities_get(
+    destination: str = Query(..., min_length=2, max_length=120),
+    lat: float | None = Query(default=None, ge=-90.0, le=90.0),
+    lon: float | None = Query(default=None, ge=-180.0, le=180.0),
+    interests: str | None = Query(default=None, description="Comma-separated interest tags"),
+    budget_per_person_minor: int | None = Query(default=None, ge=0),
+    limit: int = Query(default=25, ge=1, le=50),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Discover real-world and curated activities for any destination."""
+    from app.services.activity_discovery import ActivityDiscoveryService
+
+    interest_list = [i.strip() for i in interests.split(",") if i.strip()] if interests else None
+    res = await run_in_threadpool(
+        ActivityDiscoveryService.discover,
+        db,
+        destination=destination,
+        lat=lat,
+        lon=lon,
+        interests=interest_list,
+        budget_per_person_minor=budget_per_person_minor,
+        limit=limit,
+    )
+    return res.model_dump(mode="json")
+
+
+@router.post("/destinations/discover", tags=["Destinations"])
+async def discover_destination_activities_post(
+    payload: dict[str, object],
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Discover real-world and curated activities for any destination (JSON body)."""
+    from fastapi import HTTPException
+    from app.services.activity_discovery import ActivityDiscoveryService
+
+    destination = str(payload.get("destination") or "").strip()
+    if len(destination) < 2:
+        raise HTTPException(status_code=422, detail="destination must be at least 2 characters.")
+    raw_interests = payload.get("interests")
+    interest_list = [str(i).strip() for i in raw_interests] if isinstance(raw_interests, list) else None
+    lat = float(payload["lat"]) if payload.get("lat") is not None else None
+    lon = float(payload["lon"]) if payload.get("lon") is not None else None
+    budget_pp = int(payload["budget_per_person_minor"]) if payload.get("budget_per_person_minor") is not None else None
+    limit = int(payload.get("limit") or 25)
+    res = await run_in_threadpool(
+        ActivityDiscoveryService.discover,
+        db,
+        destination=destination,
+        lat=lat,
+        lon=lon,
+        interests=interest_list,
+        budget_per_person_minor=budget_pp,
+        limit=min(50, max(1, limit)),
+    )
+    return res.model_dump(mode="json")
+
+
+@router.post("/trips/{trip_id}/bookings", status_code=status.HTTP_201_CREATED, tags=["Bookings"])
+def create_trip_booking(
+    trip_id: str,
+    payload: dict[str, object],
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Create a manual transport, accommodation, or custom activity booking with synced ledger expense."""
+    from fastapi import HTTPException
+    from app.services.booking_service import BookingCreateRequest, BookingService
+
+    try:
+        req = BookingCreateRequest.model_validate(payload)
+        res = BookingService.create_booking(db, trip_id, req)
+        return res.model_dump(mode="json")
+    except TripNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.patch("/trips/{trip_id}/bookings/{booking_id}", tags=["Bookings"])
+def update_trip_booking(
+    trip_id: str,
+    booking_id: str,
+    payload: dict[str, object],
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Update an existing booking or custom activity and resync its expense."""
+    from fastapi import HTTPException
+    from app.services.booking_service import BookingService, BookingUpdateRequest
+
+    try:
+        req = BookingUpdateRequest.model_validate(payload)
+        res = BookingService.update_booking(db, trip_id, booking_id, req)
+        return res.model_dump(mode="json")
+    except TripNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/trips/{trip_id}/bookings/{booking_id}", tags=["Bookings"])
+def delete_trip_booking(
+    trip_id: str,
+    booking_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Delete a booking and its linked ledger expense."""
+    from fastapi import HTTPException
+    from app.services.booking_service import BookingService
+
+    try:
+        return BookingService.delete_booking(db, trip_id, booking_id)
+    except TripNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/trips/{trip_id}/backups", tags=["Bookings"])
+def get_trip_backups(
+    trip_id: str,
+    activity_id: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> list[dict[str, object]]:
+    """Retrieve up to 3 compatible backup alternatives per scheduled activity."""
+    from fastapi import HTTPException
+    from app.services.backup_service import BackupRecommendationService
+
+    try:
+        groups = BackupRecommendationService.get_backups_for_trip(db, trip_id, activity_id=activity_id)
+        return [g.model_dump(mode="json") for g in groups]
+    except TripNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc

@@ -6,21 +6,25 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  ArrowRightLeft,
   Bot,
   CalendarDays,
+  Compass,
   FlaskConical,
   History,
   Info,
   LayoutGrid,
   Map as MapIcon,
+  Plus,
   ShieldCheck,
   Sparkles,
   TrainFront,
   Wallet,
+  X,
 } from "lucide-react";
 import { apiClient, ApiError } from "@/lib/api";
 import { formatMinorCurrency } from "@/lib/currency";
-import type { OptimizationResult, ScheduledActivity } from "@/lib/types";
+import type { ActivityDiscoveryResponse, DiscoveredActivityItem, OptimizationResult, ScheduledActivity } from "@/lib/types";
 import { useToast } from "@/components/providers/QueryProvider";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { PrimaryButton } from "@/components/ui/Buttons";
@@ -33,6 +37,7 @@ import { TripReadinessCard } from "@/components/workspace/TripReadinessCard";
 import { WeatherStripCard } from "@/components/workspace/WeatherStripCard";
 import { BookingsPanel } from "@/components/workspace/BookingsPanel";
 import { AIAssistantDrawer } from "@/components/workspace/AIAssistantDrawer";
+import { BackupAlternativesDrawer } from "@/components/workspace/BackupAlternativesDrawer";
 
 const InteractiveMap = dynamic(() => import("@/components/workspace/InteractiveMap"), {
   ssr: false,
@@ -57,7 +62,70 @@ export default function TripWorkspacePage({
   const [selectedActivityKey, setSelectedActivityKey] = useState<string | null>(null);
   const [mobileView, setMobileView] = useState<"timeline" | "map">("timeline");
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [backupsOpen, setBackupsOpen] = useState(false);
+  const [discoverOpen, setDiscoverOpen] = useState(false);
+  const [discoveredData, setDiscoveredData] = useState<ActivityDiscoveryResponse | null>(null);
   const [previewResult, setPreviewResult] = useState<OptimizationResult | null>(null);
+
+  const discoverMutation = useMutation({
+    mutationFn: () =>
+      apiClient.discoverActivities({
+        destination: twin?.trip.destination || "",
+        interests: twin?.preferences?.interests || [],
+        limit: 15,
+      }),
+    onSuccess: (res) => {
+      setDiscoveredData(res);
+      setDiscoverOpen(true);
+    },
+    onError: (err) => {
+      pushToast({
+        variant: "error",
+        title: "Activity discovery failed",
+        description: err instanceof ApiError ? err.message : "Could not discover activities.",
+      });
+    },
+  });
+
+  const addDiscoveredMutation = useMutation({
+    mutationFn: (item: DiscoveredActivityItem) => {
+      if (!twin) throw new Error("Trip not loaded");
+      const dt = new Date(`${twin.trip.start_date}T09:00:00Z`);
+      const endDt = new Date(dt.getTime() + item.duration_min * 60_000);
+      return apiClient.createBooking(tripId, {
+        booking_type: "activity",
+        title: item.name,
+        destination: item.area || twin.trip.destination,
+        start_at: dt.toISOString(),
+        end_at: endDt.toISOString(),
+        lat: item.lat ?? null,
+        lon: item.lon ?? null,
+        cost_minor: item.cost_per_person_minor * twin.trip.num_travellers,
+        currency: twin.trip.currency,
+        is_locked: false,
+        status: "planned",
+        payment_status: "unpaid",
+        category: item.category,
+        duration_min: item.duration_min,
+        is_outdoor: item.is_outdoor,
+      });
+    },
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["digital-twin", tripId] });
+      pushToast({
+        variant: "success",
+        title: "Activity added to trip",
+        description: `${res.booking.title} is now available for itinerary generation.`,
+      });
+    },
+    onError: (err) => {
+      pushToast({
+        variant: "error",
+        title: "Could not add activity",
+        description: err instanceof ApiError ? err.message : "Please try again.",
+      });
+    },
+  });
 
   const {
     data: twin,
@@ -219,6 +287,23 @@ export default function TripWorkspacePage({
                   ))}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => discoverMutation.mutate()}
+                    disabled={discoverMutation.isPending}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#102A43] transition-colors hover:bg-slate-100 sm:text-sm"
+                  >
+                    <Compass className="h-4 w-4 text-[#087F8C]" aria-hidden="true" />
+                    {discoverMutation.isPending ? "Discovering..." : "Discover activities"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBackupsOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#102A43] transition-colors hover:bg-slate-100 sm:text-sm"
+                  >
+                    <ArrowRightLeft className="h-4 w-4 text-[#087F8C]" aria-hidden="true" />
+                    Backup options
+                  </button>
                   <Link
                     href={`/trips/${twin.trip.id}/simulate`}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-[#087F8C]/40 bg-[#E6F4F5]/60 px-3.5 py-2 text-xs font-semibold text-[#087F8C] transition-colors hover:bg-[#087F8C] hover:text-white sm:text-sm"
@@ -235,6 +320,67 @@ export default function TripWorkspacePage({
                   </Link>
                 </div>
               </nav>
+
+              {discoverOpen && discoveredData && (
+                <div className="rounded-2xl border border-[#087F8C]/30 bg-white p-5 shadow-xs space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-display text-base font-bold text-[#102A43]">
+                        Discovered activities for {discoveredData.destination} ({discoveredData.activities.length})
+                      </h2>
+                      <p className="text-xs text-[#64748B]">
+                        Source: {discoveredData.data_source.replace(/_/g, " ")}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDiscoverOpen(false)}
+                      aria-label="Close discovered activities"
+                      className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                  {discoveredData.limitations.length > 0 && (
+                    <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                      {discoveredData.limitations.join(" ")}
+                    </p>
+                  )}
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {discoveredData.activities.slice(0, 9).map((act) => (
+                      <div
+                        key={act.activity_id}
+                        className="flex flex-col justify-between rounded-xl border border-slate-200 bg-[#F8FAF9] p-3 text-xs"
+                      >
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="font-semibold text-[#102A43]">{act.name}</span>
+                            <span className="shrink-0 rounded bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#64748B] border border-slate-200">
+                              {act.cost_status === "unknown_cost"
+                                ? "Cost unverified"
+                                : act.cost_status === "verified_free"
+                                  ? "Free"
+                                  : formatMinorCurrency(act.cost_per_person_minor, act.currency)}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[11px] text-[#64748B]">
+                            {act.category} • {act.duration_min}m • {act.is_outdoor ? "Outdoor" : "Indoor"}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => addDiscoveredMutation.mutate(act)}
+                          disabled={addDiscoveredMutation.isPending}
+                          className="mt-2.5 inline-flex items-center justify-center gap-1 rounded-lg bg-[#087F8C] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#066670]"
+                        >
+                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                          Add to trip
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* FINANCIAL SUMMARY ROW (Overview & Budget) */}
               {(activeTab === "overview" || activeTab === "budget") && (
@@ -443,8 +589,12 @@ export default function TripWorkspacePage({
               {/* BOOKINGS TAB */}
               {activeTab === "bookings" && (
                 <BookingsPanel
+                  tripId={twin.trip.id}
+                  startDate={twin.trip.start_date}
+                  currency={twin.trip.currency}
                   transport={twin.transportation_bookings}
                   accommodation={twin.accommodation_bookings}
+                  activityBookings={twin.activity_bookings || []}
                   isDemo={twin.trip.is_demo}
                 />
               )}
@@ -452,13 +602,20 @@ export default function TripWorkspacePage({
           )}
         </main>
 
-        {/* PERSISTENT AI ASSISTANT DRAWER */}
+        {/* PERSISTENT AI ASSISTANT & BACKUP DRAWERS */}
         {twin && (
-          <AIAssistantDrawer
-            tripId={twin.trip.id}
-            open={assistantOpen}
-            onClose={() => setAssistantOpen(false)}
-          />
+          <>
+            <AIAssistantDrawer
+              tripId={twin.trip.id}
+              open={assistantOpen}
+              onClose={() => setAssistantOpen(false)}
+            />
+            <BackupAlternativesDrawer
+              tripId={twin.trip.id}
+              open={backupsOpen}
+              onClose={() => setBackupsOpen(false)}
+            />
+          </>
         )}
       </div>
     </div>

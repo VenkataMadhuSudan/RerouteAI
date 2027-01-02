@@ -39,6 +39,9 @@ const TOOL_LABELS: Record<string, string> = {
   get_weather_forecast: "Checked weather forecast",
   get_weather_risks: "Assessed weather risks",
   get_route_information: "Checked road routing & travel times",
+  resolve_destination: "Resolved destination details",
+  get_activity_alternatives: "Found backup activity alternatives",
+  get_booking_summary: "Checked trip bookings",
 };
 
 const SUGGESTED_PROMPTS = [

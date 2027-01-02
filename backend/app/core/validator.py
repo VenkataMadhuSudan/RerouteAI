@@ -7,8 +7,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
+import math
 
-from app.core.travel_matrix import TravelTimeMatrix
+from app.core.travel_matrix import EARTH_RADIUS_KM, TravelTimeMatrix
 from app.schemas.optimization import ValidationReport, ValidationViolation
 from app.schemas.versioning import ScheduledActivitySchema
 
@@ -330,6 +331,38 @@ class ConstraintValidator:
                         severity="error",
                         message=f"Mandatory activity '{req_id}' is missing from schedule.",
                         affected_activity_ids=[req_id],
+                    )
+                )
+
+        # 13. Cross-day geographical continuity check (advisory warning if > 80 km between consecutive days)
+        for day_idx in range(ctx.duration_days - 1):
+            curr_day = sorted(by_day.get(day_idx, []), key=lambda x: x.start_min)
+            next_day = sorted(by_day.get(day_idx + 1, []), key=lambda x: x.start_min)
+            if not curr_day or not next_day:
+                continue
+            last_act = curr_day[-1]
+            first_act = next_day[0]
+            if (last_act.lat == 0.0 and last_act.lon == 0.0) or (first_act.lat == 0.0 and first_act.lon == 0.0):
+                continue
+            lat1, lon1, lat2, lon2 = map(math.radians, [last_act.lat, last_act.lon, first_act.lat, first_act.lon])
+            dlat = lat2 - lat1
+            dlon = lon2 - lon1
+            a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+            dist_km = 2 * EARTH_RADIUS_KM * math.asin(min(1.0, math.sqrt(a)))
+            if dist_km > 80.0:
+                violations.append(
+                    ValidationViolation(
+                        rule="cross_day_geographical_continuity",
+                        severity="warning",
+                        message=(
+                            f"Day {day_idx + 1} ends at '{last_act.name}' and Day {day_idx + 2} starts at "
+                            f"'{first_act.name}' ({dist_km:.1f} km apart). Verify overnight stay or inter-city transfer."
+                        ),
+                        affected_activity_ids=[
+                            last_act.activity_id or last_act.name,
+                            first_act.activity_id or first_act.name,
+                        ],
+                        suggested_action="Add an inter-city transport or accommodation booking between these hubs.",
                     )
                 )
 

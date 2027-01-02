@@ -508,3 +508,134 @@ export interface DayRoutePlan {
   attribution: string;
   limitations: string[];
 }
+
+export interface DestinationCandidate {
+  canonical_name: string;
+  display_name: string;
+  country: string;
+  state_or_region?: string | null;
+  lat: number;
+  lon: number;
+  bounding_box?: number[] | null;
+  timezone_hint?: string | null;
+  provider: string;
+  external_id?: string | null;
+  provenance: string;
+  is_broad_region: boolean;
+  sub_destinations: string[];
+}
+
+export interface DestinationResolutionResult {
+  query: string;
+  status: "resolved" | "ambiguous" | "not_found" | "provider_unavailable";
+  candidates: DestinationCandidate[];
+  attribution: string;
+  limitations: string[];
+}
+
+export interface DiscoveredActivityItem {
+  activity_id: string;
+  external_id?: string | null;
+  name: string;
+  destination: string;
+  area: string;
+  category: string;
+  description: string;
+  lat?: number | null;
+  lon?: number | null;
+  open_min: number;
+  close_min: number;
+  duration_min: number;
+  cost_per_person_minor: number;
+  cost_status: "verified_free" | "unknown_cost" | "curated" | "estimated" | "user_provided";
+  currency: string;
+  is_outdoor: boolean;
+  weather_sensitive: boolean;
+  is_backup_candidate: boolean;
+  preference_match_score: number;
+  source: string;
+  source_url?: string | null;
+  provenance: string;
+}
+
+export interface ActivityDiscoveryResponse {
+  destination: string;
+  resolved_lat?: number | null;
+  resolved_lon?: number | null;
+  data_source: string;
+  limitations: string[];
+  retrieved_at: string;
+  activities: DiscoveredActivityItem[];
+}
+
+export interface BookingCreatePayload {
+  booking_type: "transport" | "accommodation" | "activity";
+  title: string;
+  transport_subtype?: string | null;
+  origin?: string | null;
+  destination?: string | null;
+  start_at: string;
+  end_at: string;
+  lat?: number | null;
+  lon?: number | null;
+  cost_minor: number;
+  currency?: string;
+  is_locked?: boolean;
+  is_refundable?: boolean;
+  status?: "planned" | "booked" | "delayed" | "cancelled";
+  payment_status?: "paid" | "unpaid";
+  notes?: string | null;
+  category?: string;
+  duration_min?: number | null;
+  is_outdoor?: boolean;
+  cost_basis?: "group" | "per_person";
+}
+
+export interface BookingUpdatePayload {
+  title?: string;
+  origin?: string | null;
+  destination?: string | null;
+  start_at?: string;
+  end_at?: string;
+  lat?: number | null;
+  lon?: number | null;
+  cost_minor?: number;
+  is_locked?: boolean;
+  is_refundable?: boolean;
+  status?: "planned" | "booked" | "delayed" | "cancelled";
+  payment_status?: "paid" | "unpaid";
+  notes?: string | null;
+}
+
+export interface BookingMutationResult {
+  booking: Booking;
+  needs_replan: boolean;
+  validation_report?: {
+    is_valid: boolean;
+    checks_run: string[];
+    violations: Array<{ rule: string; severity: string; message: string }>;
+    summary: string;
+  } | null;
+}
+
+export interface BackupAlternative {
+  activity_id: string;
+  name: string;
+  category: string;
+  area: string;
+  duration_min: number;
+  cost_total_minor: number;
+  currency: string;
+  is_outdoor: boolean;
+  distance_km?: number | null;
+  reasons: string[];
+  provenance: string;
+  requires_validation_before_apply: boolean;
+}
+
+export interface ActivityBackupGroup {
+  scheduled_activity_id?: string | null;
+  scheduled_activity_name: string;
+  day_index: number;
+  alternatives: BackupAlternative[];
+}

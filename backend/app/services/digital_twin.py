@@ -39,7 +39,8 @@ class DigitalTwinService:
         if count == 0:
             return (
                 f"Destination '{destination}' currently has no curated activities in the local catalog. "
-                "Reroute AI will not fabricate activity details; add custom activities or use a seeded destination."
+                "Use activity discovery (OpenStreetMap/Overpass) or add custom activities manually; "
+                "Reroute AI will not fabricate activity details."
             )
         return None
 

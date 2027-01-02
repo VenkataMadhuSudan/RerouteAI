@@ -89,6 +89,15 @@ class GetDayOptionalArgs(BaseModel):
     day_index: int | None = Field(default=None, ge=0, description="Optional 0-indexed trip day")
 
 
+class ResolveDestinationArgs(BaseModel):
+    query: str = Field(..., min_length=2, max_length=120, description="Destination name, city, or region to resolve.")
+    limit: int = Field(default=5, ge=1, le=10)
+
+
+class GetActivityAlternativesArgs(BaseModel):
+    activity_id: str | None = Field(default=None, max_length=64, description="Optional specific scheduled activity ID to find backups for.")
+
+
 @dataclass(frozen=True)
 class RegisteredTool:
     name: str
@@ -189,34 +198,76 @@ def _tool_get_day_schedule(db: Session, trip_id: str, args: BaseModel) -> dict[s
 
 def _tool_discover_activities(db: Session, trip_id: str, args: BaseModel) -> dict[str, Any]:
     assert isinstance(args, DiscoverActivitiesArgs)
+    from app.services.activity_discovery import ActivityDiscoveryService
+
     snap = DigitalTwinService.get_snapshot(db, trip_id)
-    stmt = select(Activity).where(func.lower(Activity.destination) == snap.trip.destination.strip().lower())
+    interests = (snap.preferences.interests if snap.preferences else []) or []
+    discovery = ActivityDiscoveryService.discover(
+        db,
+        destination=snap.trip.destination,
+        interests=interests,
+        budget_per_person_minor=args.max_cost_per_person_minor,
+        limit=args.limit,
+    )
+    items = discovery.activities
     if args.category:
-        stmt = stmt.where(func.lower(Activity.category) == args.category.strip().lower())
+        cat_l = args.category.strip().lower()
+        items = [a for a in items if a.category.lower() == cat_l]
     if args.indoor_only:
-        stmt = stmt.where(Activity.is_outdoor.is_(False))
-    if args.max_cost_per_person_minor is not None:
-        stmt = stmt.where(Activity.cost_per_person_minor <= args.max_cost_per_person_minor)
-    rows = db.execute(stmt.limit(args.limit)).scalars().all()
+        items = [a for a in items if not a.is_outdoor]
     return {
         "destination": snap.trip.destination,
-        "count": len(rows),
+        "count": len(items),
+        "data_source": discovery.data_source,
+        "limitations": discovery.limitations,
         "activities": [
             {
-                "activity_id": r.id,
-                "name": r.name,
-                "category": r.category,
-                "area": r.area,
-                "duration_min": r.duration_min,
-                "cost_per_person_minor": r.cost_per_person_minor,
-                "cost_group_minor": r.cost_per_person_minor * snap.trip.num_travellers,
-                "is_outdoor": r.is_outdoor,
-                "is_backup_candidate": r.is_backup_candidate,
-                "provenance": r.provenance,
+                "activity_id": a.activity_id,
+                "name": a.name,
+                "category": a.category,
+                "area": a.area,
+                "duration_min": a.duration_min,
+                "cost_per_person_minor": a.cost_per_person_minor,
+                "cost_group_minor": a.cost_per_person_minor * snap.trip.num_travellers,
+                "cost_status": a.cost_status,
+                "is_outdoor": a.is_outdoor,
+                "is_backup_candidate": a.is_backup_candidate,
+                "provenance": a.provenance,
             }
-            for r in rows
+            for a in items
         ],
-        "provenance": [DataProvenance.CURATED.value],
+        "provenance": sorted({a.provenance for a in items}) or [DataProvenance.CURATED.value],
+    }
+
+
+def _tool_resolve_destination(_db: Session, _trip_id: str, args: BaseModel) -> dict[str, Any]:
+    assert isinstance(args, ResolveDestinationArgs)
+    from app.services.destination_resolver import DestinationResolver
+
+    res = DestinationResolver.resolve(args.query, limit=args.limit)
+    return res.model_dump(mode="json")
+
+
+def _tool_get_activity_alternatives(db: Session, trip_id: str, args: BaseModel) -> dict[str, Any]:
+    assert isinstance(args, GetActivityAlternativesArgs)
+    from app.services.backup_service import BackupRecommendationService
+
+    groups = BackupRecommendationService.get_backups_for_trip(db, trip_id, activity_id=args.activity_id)
+    return {
+        "groups": [g.model_dump(mode="json") for g in groups],
+        "note": "Backup alternatives are suggestions only and require validation before applying.",
+    }
+
+
+def _tool_get_booking_summary(db: Session, trip_id: str, _args: BaseModel) -> dict[str, Any]:
+    snap = DigitalTwinService.get_snapshot(db, trip_id)
+    return {
+        "trip_id": trip_id,
+        "currency": snap.trip.currency,
+        "transportation_bookings": [b.model_dump(mode="json") for b in snap.transportation_bookings],
+        "accommodation_bookings": [b.model_dump(mode="json") for b in snap.accommodation_bookings],
+        "custom_activity_bookings": [b.model_dump(mode="json") for b in snap.activity_bookings],
+        "provenance": snap.provenance_summary,
     }
 
 
@@ -550,6 +601,27 @@ TOOL_REGISTRY: dict[str, RegisteredTool] = {
         args_model=GetDayOptionalArgs,
         side_effect=ToolSideEffectClass.READ_ONLY,
         handler=_tool_get_route_information,
+    ),
+    "resolve_destination": RegisteredTool(
+        name="resolve_destination",
+        description="Resolve a destination query into canonical coordinates, region, country, and ambiguity candidates.",
+        args_model=ResolveDestinationArgs,
+        side_effect=ToolSideEffectClass.READ_ONLY,
+        handler=_tool_resolve_destination,
+    ),
+    "get_activity_alternatives": RegisteredTool(
+        name="get_activity_alternatives",
+        description="Retrieve up to 3 compatible backup activity alternatives for scheduled trip activities (suggestions only, not auto-applied).",
+        args_model=GetActivityAlternativesArgs,
+        side_effect=ToolSideEffectClass.READ_ONLY,
+        handler=_tool_get_activity_alternatives,
+    ),
+    "get_booking_summary": RegisteredTool(
+        name="get_booking_summary",
+        description="Retrieve all user-entered transportation, accommodation, and custom activity bookings for the active trip.",
+        args_model=EmptyArgs,
+        side_effect=ToolSideEffectClass.READ_ONLY,
+        handler=_tool_get_booking_summary,
     ),
 }
 

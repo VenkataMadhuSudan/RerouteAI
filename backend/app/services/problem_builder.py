@@ -145,6 +145,48 @@ class ProblemBuilder:
             )
             seen_ids.add(row.id)
 
+        for ab in snapshot.activity_bookings:
+            if ab.status.value == "cancelled":
+                continue
+            aid = str(ab.metadata_json.get("activity_id") or f"booking_{ab.id}")
+            if aid in seen_ids:
+                continue
+            duration_min = int(
+                ab.metadata_json.get("duration_min")
+                or max(15, int((ab.end_at - ab.start_at).total_seconds() // 60))
+            )
+            open_min = int(
+                ab.metadata_json.get("open_min")
+                or (ab.start_at.hour * 60 + ab.start_at.minute if ab.is_locked else 480)
+            )
+            close_min = int(
+                ab.metadata_json.get("close_min")
+                or (min(1380, open_min + duration_min) if ab.is_locked else 1320)
+            )
+            if close_min <= open_min:
+                close_min = min(1440, open_min + duration_min)
+            candidates.append(
+                CandidateActivity(
+                    activity_id=aid,
+                    name=ab.title,
+                    category=str(ab.metadata_json.get("category") or "custom"),
+                    lat=ab.lat,
+                    lon=ab.lon,
+                    open_min=open_min,
+                    close_min=close_min,
+                    duration_min=duration_min,
+                    cost_total_minor=ab.cost_minor,
+                    currency=ab.currency,
+                    is_outdoor=bool(ab.metadata_json.get("is_outdoor", False)),
+                    weather_sensitive=bool(ab.metadata_json.get("weather_sensitive", False)),
+                    preference_score=95 if ab.is_locked else 85,
+                    is_available=(aid not in unavailable_ids),
+                    is_mandatory=bool(ab.is_locked or ab.metadata_json.get("is_mandatory", False)),
+                    provenance=ab.provenance,
+                )
+            )
+            seen_ids.add(aid)
+
         for sa in snapshot.scheduled_activities:
             aid = sa.activity_id or sa.id or sa.name
             if aid not in seen_ids:
@@ -218,6 +260,23 @@ class ProblemBuilder:
             )
             for sa in snapshot.scheduled_activities
         ]
+        orig_assignment_ids = {oa.activity_id for oa in original_assignments}
+        for ab in snapshot.activity_bookings:
+            if ab.status.value == "cancelled" or not ab.is_locked:
+                continue
+            aid = str(ab.metadata_json.get("activity_id") or f"booking_{ab.id}")
+            if aid not in orig_assignment_ids:
+                day_idx = max(0, min(trip.duration_days - 1, (ab.start_at.date() - trip.start_date).days))
+                original_assignments.append(
+                    OriginalAssignment(
+                        activity_id=aid,
+                        day_index=day_idx,
+                        start_min=ab.start_at.hour * 60 + ab.start_at.minute,
+                        is_locked=True,
+                        is_completed=False,
+                    )
+                )
+                orig_assignment_ids.add(aid)
 
         return OptimizationProblem(
             duration_days=trip.duration_days,

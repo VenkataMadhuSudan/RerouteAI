@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     open_meteo_forecast_horizon_days: int = Field(default=16, ge=1, le=16)
     osrm_base_url: str = "https://router.project-osrm.org"
     osrm_timeout_seconds: float = Field(default=8.0, gt=1.0, le=30.0)
+    nominatim_base_url: str = "https://nominatim.openstreetmap.org/search"
+    nominatim_user_agent: str = "RerouteAI/1.0 (https://github.com/reroute-ai; hackathon-demo)"
+    overpass_base_url: str = "https://overpass-api.de/api/interpreter"
+    overpass_timeout_seconds: float = Field(default=15.0, gt=1.0, le=30.0)
     provider_cache_ttl_seconds: int = Field(default=1800, ge=60, le=86400)
     enable_live_external_providers: bool = True
 

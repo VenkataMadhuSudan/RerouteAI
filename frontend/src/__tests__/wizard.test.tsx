@@ -107,7 +107,7 @@ describe("TripWizard", () => {
 
     renderWizard();
     fireEvent.change(screen.getByLabelText("Destination"), { target: { value: "Coorg" } });
-    expect(screen.getByText(/currently covers/i)).toBeInTheDocument();
+    expect(screen.getByText(/curated multi-destination catalogs/i)).toBeInTheDocument();
 
     for (let i = 0; i < 5; i++) {
       fireEvent.click(screen.getByRole("button", { name: /continue/i }));

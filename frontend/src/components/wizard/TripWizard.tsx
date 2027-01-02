@@ -11,8 +11,10 @@ import {
   Compass,
   Info,
   Landmark,
+  MapPin,
   Mountain,
   Palmtree,
+  Search,
   ShoppingBag,
   Sparkles,
   Trees,
@@ -20,7 +22,13 @@ import {
 } from "lucide-react";
 import { apiClient, ApiError } from "@/lib/api";
 import { formatMinorCurrency, majorToMinorUnits } from "@/lib/currency";
-import type { TravelPace, TripCreateRequest } from "@/lib/types";
+import type {
+  ActivityDiscoveryResponse,
+  DestinationCandidate,
+  DestinationResolutionResult,
+  TravelPace,
+  TripCreateRequest,
+} from "@/lib/types";
 import { useToast } from "@/components/providers/QueryProvider";
 import { PrimaryButton, SecondaryButton } from "@/components/ui/Buttons";
 import { ErrorState } from "@/components/ui/States";
@@ -85,6 +93,53 @@ export function TripWizard() {
   const [accessibilityNotes, setAccessibilityNotes] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [apiError, setApiError] = useState<string | null>(null);
+  const [resolution, setResolution] = useState<DestinationResolutionResult | null>(null);
+  const [selectedCandidate, setSelectedCandidate] = useState<DestinationCandidate | null>(null);
+  const [discoverResult, setDiscoverResult] = useState<ActivityDiscoveryResponse | null>(null);
+  const [selectedDiscoveredIds, setSelectedDiscoveredIds] = useState<string[]>([]);
+  const [mustVisitIds, setMustVisitIds] = useState<string[]>([]);
+
+  const resolveMutation = useMutation({
+    mutationFn: (q: string) => apiClient.resolveDestination(q, 5),
+    onSuccess: (res) => {
+      setResolution(res);
+      if (res.status === "resolved" && res.candidates.length === 1) {
+        setSelectedCandidate(res.candidates[0]);
+        setDestination(res.candidates[0].canonical_name);
+      } else {
+        setSelectedCandidate(null);
+      }
+    },
+    onError: (err) => {
+      pushToast({
+        variant: "error",
+        title: "Destination lookup failed",
+        description: err instanceof ApiError ? err.message : "Could not resolve destination.",
+      });
+    },
+  });
+
+  const discoverMutation = useMutation({
+    mutationFn: () =>
+      apiClient.discoverActivities({
+        destination: selectedCandidate?.canonical_name || destination.trim(),
+        lat: selectedCandidate?.lat ?? null,
+        lon: selectedCandidate?.lon ?? null,
+        interests,
+        limit: 12,
+      }),
+    onSuccess: (res) => {
+      setDiscoverResult(res);
+      setSelectedDiscoveredIds(res.activities.slice(0, 5).map((a) => a.activity_id));
+    },
+    onError: (err) => {
+      pushToast({
+        variant: "error",
+        title: "Activity discovery failed",
+        description: err instanceof ApiError ? err.message : "Could not discover activities.",
+      });
+    },
+  });
 
   const durationDays = useMemo(() => {
     if (!startDate || !endDate || endDate < startDate) return 0;
@@ -103,7 +158,40 @@ export function TripWizard() {
 
   const createMutation = useMutation({
     mutationFn: (payload: TripCreateRequest) => apiClient.createTrip(payload),
-    onSuccess: (created) => {
+    onSuccess: async (created) => {
+      if (discoverResult && selectedDiscoveredIds.length > 0) {
+        const chosen = discoverResult.activities.filter((a) =>
+          selectedDiscoveredIds.includes(a.activity_id),
+        );
+        for (let idx = 0; idx < chosen.length; idx += 1) {
+          const item = chosen[idx];
+          const dayOffset = idx % Math.max(1, durationDays);
+          const dt = new Date(`${startDate}T09:00:00Z`);
+          dt.setUTCDate(dt.getUTCDate() + dayOffset);
+          const endDt = new Date(dt.getTime() + item.duration_min * 60_000);
+          try {
+            await apiClient.createBooking(created.id, {
+              booking_type: "activity",
+              title: item.name,
+              destination: item.area || created.destination,
+              start_at: dt.toISOString(),
+              end_at: endDt.toISOString(),
+              lat: item.lat ?? null,
+              lon: item.lon ?? null,
+              cost_minor: item.cost_per_person_minor * numTravellers,
+              currency: created.currency,
+              is_locked: mustVisitIds.includes(item.activity_id),
+              status: "planned",
+              payment_status: "unpaid",
+              category: item.category,
+              duration_min: item.duration_min,
+              is_outdoor: item.is_outdoor,
+            });
+          } catch {
+            // Non-fatal: user can add or edit activities inside the workspace
+          }
+        }
+      }
       queryClient.invalidateQueries({ queryKey: ["trips"] });
       pushToast({
         variant: "success",
@@ -207,8 +295,6 @@ export function TripWizard() {
     createMutation.mutate(payload);
   };
 
-  const isNonCuratedDest = destination.trim().toLowerCase() !== "kerala";
-
   return (
     <div className="mx-auto w-full max-w-3xl rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-10">
       <ProgressStepper steps={STEPS} currentStep={step} />
@@ -240,16 +326,76 @@ export function TripWizard() {
               />
             </FormField>
             <FormField id="destination-input" label="Destination" error={errors.destination}>
-              <input
-                id="destination-input"
-                type="text"
-                value={destination}
-                onChange={(e) => setDestination(e.target.value)}
-                placeholder="Kerala"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-[#102A43] focus:border-[#087F8C] focus:outline-none"
-              />
+              <div className="flex gap-2">
+                <input
+                  id="destination-input"
+                  type="text"
+                  value={destination}
+                  onChange={(e) => {
+                    setDestination(e.target.value);
+                    setResolution(null);
+                    setSelectedCandidate(null);
+                  }}
+                  placeholder="e.g., Goa, Jaipur, Hyderabad, Kerala"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-[#102A43] focus:border-[#087F8C] focus:outline-none"
+                />
+                <SecondaryButton
+                  onClick={() => {
+                    if (destination.trim().length >= 2) {
+                      resolveMutation.mutate(destination.trim());
+                    }
+                  }}
+                  disabled={resolveMutation.isPending || destination.trim().length < 2}
+                >
+                  <Search className="h-4 w-4" aria-hidden="true" />
+                  {resolveMutation.isPending ? "Searching..." : "Verify"}
+                </SecondaryButton>
+              </div>
             </FormField>
           </div>
+          {resolution && (
+            <div className="rounded-2xl border border-slate-200 bg-[#F8FAF9] p-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-[#102A43]">
+                  {resolution.status === "resolved" && "Destination verified"}
+                  {resolution.status === "ambiguous" && "Multiple matching destinations found — please select one:"}
+                  {resolution.status === "not_found" && "Destination not found in geocoder. You can still continue and add custom activities."}
+                  {resolution.status === "provider_unavailable" && "Geocoder temporarily unavailable."}
+                </span>
+                <span className="text-[11px] text-[#64748B]">{resolution.attribution}</span>
+              </div>
+              {resolution.candidates.length > 0 && (
+                <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                  {resolution.candidates.map((cand, idx) => {
+                    const active =
+                      selectedCandidate?.canonical_name === cand.canonical_name &&
+                      selectedCandidate?.lat === cand.lat;
+                    return (
+                      <button
+                        key={`${cand.canonical_name}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          setSelectedCandidate(cand);
+                          setDestination(cand.canonical_name);
+                        }}
+                        className={`flex items-start gap-2 rounded-xl border p-2.5 text-left transition-colors ${
+                          active
+                            ? "border-[#087F8C] bg-[#E6F4F5]/60 text-[#102A43]"
+                            : "border-slate-200 bg-white text-[#64748B] hover:border-slate-300"
+                        }`}
+                      >
+                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#087F8C]" />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[#102A43]">{cand.canonical_name}</div>
+                          <div className="truncate text-[11px]">{cand.display_name}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
           <FormField
             id="title-input"
             label="Trip name (optional)"
@@ -260,20 +406,17 @@ export function TripWizard() {
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g., Monsoon Backwaters Escape"
+              placeholder="e.g., Coastal Heritage Escape"
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-[#102A43] focus:border-[#087F8C] focus:outline-none"
             />
           </FormField>
-          {destination.trim() && isNonCuratedDest && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-[#FFFBEB] p-3.5 text-xs text-[#92400E]">
-              <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <p>
-                Our curated demonstration catalog currently covers <strong>Kerala</strong>. You can
-                still create a trip for <strong>{destination}</strong>—the workspace will clearly
-                display a data-availability notice instead of fabricating activities.
-              </p>
-            </div>
-          )}
+          <div className="flex items-start gap-2.5 rounded-xl border border-[#087F8C]/25 bg-[#E6F4F5]/40 p-3.5 text-xs text-[#102A43]">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#087F8C]" aria-hidden="true" />
+            <p>
+              Reroute AI supports curated multi-destination catalogs (Kerala, Goa, Jaipur, Hyderabad)
+              and OpenStreetMap discovery for other destinations, plus manual bookings and custom activities.
+            </p>
+          </div>
         </div>
       )}
 
@@ -485,6 +628,86 @@ export function TripWizard() {
               </dd>
             </div>
           </dl>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-sm font-bold text-[#102A43]">
+                  Optional: Preview &amp; select activities for {destination}
+                </h3>
+                <p className="text-xs text-[#64748B]">
+                  Discover real-world or curated places before creating your trip.
+                </p>
+              </div>
+              <SecondaryButton
+                onClick={() => discoverMutation.mutate()}
+                disabled={discoverMutation.isPending}
+              >
+                <Compass className="h-4 w-4" aria-hidden="true" />
+                {discoverMutation.isPending ? "Discovering..." : "Discover activities"}
+              </SecondaryButton>
+            </div>
+
+            {discoverResult && (
+              <div className="mt-3 space-y-2">
+                {discoverResult.activities.length === 0 ? (
+                  <p className="text-xs text-[#64748B]">
+                    No activities returned yet. You can add custom activities in the workspace.
+                  </p>
+                ) : (
+                  discoverResult.activities.slice(0, 8).map((act) => {
+                    const checked = selectedDiscoveredIds.includes(act.activity_id);
+                    const mustVisit = mustVisitIds.includes(act.activity_id);
+                    return (
+                      <div
+                        key={act.activity_id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                      >
+                        <label className="flex items-center gap-2 font-medium text-[#102A43]">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setSelectedDiscoveredIds((prev) =>
+                                prev.includes(act.activity_id)
+                                  ? prev.filter((x) => x !== act.activity_id)
+                                  : [...prev, act.activity_id],
+                              )
+                            }
+                            className="rounded border-slate-300 text-[#087F8C]"
+                          />
+                          <span>{act.name}</span>
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-[#64748B]">
+                            {act.cost_status === "unknown_cost"
+                              ? "Cost unverified"
+                              : act.cost_status === "verified_free"
+                                ? "Free"
+                                : formatMinorCurrency(act.cost_per_person_minor, act.currency)}
+                          </span>
+                        </label>
+                        {checked && (
+                          <label className="inline-flex items-center gap-1 text-[11px] text-[#087F8C]">
+                            <input
+                              type="checkbox"
+                              checked={mustVisit}
+                              onChange={() =>
+                                setMustVisitIds((prev) =>
+                                  prev.includes(act.activity_id)
+                                    ? prev.filter((x) => x !== act.activity_id)
+                                    : [...prev, act.activity_id],
+                                )
+                              }
+                            />
+                            Must-visit
+                          </label>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

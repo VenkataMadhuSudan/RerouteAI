@@ -26,6 +26,7 @@ import { ConfirmationDialog } from "./States";
 export function TripCard({ trip }: { trip: TripSummary }) {
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
+  const isKeralaTrip = trip.is_demo || trip.destination.toLowerCase().includes("kerala");
   const coverSrc = trip.is_demo ? "/images/kerala-hero.jpg" : "/images/kerala-munnar.jpg";
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -84,11 +85,23 @@ export function TripCard({ trip }: { trip: TripSummary }) {
       <div>
         <Link href={`/trips/${trip.id}`} className="block overflow-hidden rounded-t-2xl">
           <div className="relative h-36 w-full overflow-hidden bg-slate-100">
-            <img
-              src={coverSrc}
-              alt={`${trip.destination} travel cover`}
-              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-            />
+            {isKeralaTrip ? (
+              <img
+                src={coverSrc}
+                alt={`${trip.destination} travel cover`}
+                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+              />
+            ) : (
+              <div
+                aria-label={`${trip.destination} destination placeholder`}
+                className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#102A43] via-[#173B5E] to-[#087F8C] px-4 text-center text-white"
+              >
+                <MapPin className="h-7 w-7 text-teal-200" aria-hidden="true" />
+                <span className="mt-1.5 font-display text-sm font-bold tracking-wide">
+                  {trip.destination}
+                </span>
+              </div>
+            )}
             <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-slate-900/50 to-transparent" />
             <div className="absolute left-3 top-3 flex flex-wrap items-center gap-1.5">
               <DataProvenanceBadge provenance={trip.provenance} isDemo={trip.is_demo} />

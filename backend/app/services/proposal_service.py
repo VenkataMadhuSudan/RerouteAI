@@ -141,11 +141,20 @@ class ProposalService:
         db.add(new_ver)
         db.flush()
 
+        from app.db.models import Activity
+
+        candidate_aids = {act.activity_id for act in proposed_acts if act.activity_id}
+        valid_aids = (
+            set(db.execute(select(Activity.id).where(Activity.id.in_(candidate_aids))).scalars().all())
+            if candidate_aids
+            else set()
+        )
+
         for act in proposed_acts:
             db.add(
                 ScheduledActivity(
                     version_id=new_ver.id,
-                    activity_id=act.activity_id,
+                    activity_id=act.activity_id if act.activity_id in valid_aids else None,
                     name=act.name,
                     category=act.category,
                     day_index=act.day_index,

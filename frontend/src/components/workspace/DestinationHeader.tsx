@@ -20,6 +20,8 @@ export function DestinationHeader({
   const [editingPace, setEditingPace] = useState(false);
   const [pace, setPace] = useState<TravelPace>(twin.preferences?.pace || "moderate");
 
+  const isKeralaTrip =
+    twin.trip.is_demo || twin.trip.destination.toLowerCase().includes("kerala");
   const coverSrc = twin.trip.is_demo ? "/images/kerala-hero.jpg" : "/images/kerala-munnar.jpg";
 
   const updatePrefsMutation = useMutation({
@@ -50,11 +52,23 @@ export function DestinationHeader({
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
       <div className="grid items-stretch md:grid-cols-12">
         <div className="relative h-32 md:col-span-3 md:h-auto">
-          <img
-            src={coverSrc}
-            alt={`${twin.trip.destination} destination cover`}
-            className="h-full w-full object-cover"
-          />
+          {isKeralaTrip ? (
+            <img
+              src={coverSrc}
+              alt={`${twin.trip.destination} destination cover`}
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <div
+              aria-label={`${twin.trip.destination} destination header`}
+              className="flex h-full min-h-[120px] w-full flex-col items-center justify-center bg-gradient-to-br from-[#102A43] via-[#173B5E] to-[#087F8C] px-4 text-center text-white"
+            >
+              <MapPin className="h-7 w-7 text-teal-200" aria-hidden="true" />
+              <span className="mt-1.5 font-display text-sm font-bold tracking-wide">
+                {twin.trip.destination}
+              </span>
+            </div>
+          )}
           <div className="absolute left-2.5 top-2.5">
             <DataProvenanceBadge provenance={twin.trip.provenance} isDemo={twin.trip.is_demo} />
           </div>

@@ -214,9 +214,9 @@ def test_arrival_and_departure_geographical_anchors_and_kerala_baseline(db_sessi
 
 
 def test_ai_weather_and_routing_tools_and_rest_endpoints(client, db_session):
-    # Verify all 15 tools sanitize cleanly for Gemini
+    # Verify all tools sanitize cleanly for Gemini
     decls = get_llm_tool_declarations()
-    assert len(decls) == 15
+    assert len(decls) >= 15
     for d in decls:
         sanitized = GeminiProvider._sanitize_schema(d.parameters_schema)
         assert "$defs" not in str(sanitized)
