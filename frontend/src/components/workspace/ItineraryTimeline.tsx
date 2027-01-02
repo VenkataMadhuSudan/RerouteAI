@@ -17,9 +17,15 @@ import {
   Sun,
   Trees,
 } from "lucide-react";
-import type { ScheduledActivity } from "@/lib/types";
+import type { Booking, ScheduledActivity } from "@/lib/types";
 import { formatMinorCurrency, formatMinutesToTime } from "@/lib/currency";
 import { DataProvenanceBadge, StatusBadge } from "@/components/ui/Badges";
+
+function addDaysIso(startDateStr: string, dayOffset: number): string {
+  const dt = new Date(`${startDateStr}T00:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + dayOffset);
+  return dt.toISOString().slice(0, 10);
+}
 
 function addDaysFormatted(startDateStr: string, dayOffset: number): string {
   const dt = new Date(`${startDateStr}T00:00:00Z`);
@@ -51,6 +57,7 @@ export function ItineraryTimeline({
   onSelectDay,
   selectedActivityKey,
   onSelectActivity,
+  transportationBookings = [],
   isPreview = false,
 }: {
   startDate: string;
@@ -61,6 +68,7 @@ export function ItineraryTimeline({
   onSelectDay: (day: number | "all") => void;
   selectedActivityKey: string | null;
   onSelectActivity: (act: ScheduledActivity, key: string) => void;
+  transportationBookings?: Booking[];
   isPreview?: boolean;
 }) {
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
@@ -113,9 +121,13 @@ export function ItineraryTimeline({
       {/* TIMELINE DAYS */}
       <div className="space-y-6">
         {visibleDays.map((dayIdx) => {
+          const dayIso = addDaysIso(startDate, dayIdx);
           const dayActs = activities
             .filter((a) => a.day_index === dayIdx)
             .sort((a, b) => a.start_min - b.start_min);
+          const dayTransport = transportationBookings.filter(
+            (b) => b.start_at.slice(0, 10) === dayIso || b.end_at.slice(0, 10) === dayIso,
+          );
           const dayCost = dayActs.reduce((sum, a) => sum + a.cost_total_minor, 0);
           const dayTravel = dayActs.reduce((sum, a) => sum + a.travel_time_from_prev_min, 0);
 
@@ -151,9 +163,50 @@ export function ItineraryTimeline({
               </div>
 
               {dayActs.length === 0 ? (
-                <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-white p-5 text-center text-sm text-[#64748B]">
-                  Open day — no scheduled activities yet. Ideal for rest, transit, or flexible exploration.
-                </div>
+                dayTransport.length > 0 ? (
+                  <div className="mt-4 space-y-2.5">
+                    {dayTransport.map((t) => (
+                      <div
+                        key={t.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <StatusBadge
+                              label={dayIdx === durationDays - 1 ? "Departure day" : "Travel leg"}
+                              tone="info"
+                            />
+                            {t.is_locked && <StatusBadge label="Fixed" tone="neutral" />}
+                            <DataProvenanceBadge provenance={t.provenance} />
+                          </div>
+                          <p className="font-display text-sm font-bold text-[#102A43]">{t.title}</p>
+                          <p className="text-xs text-[#64748B]">
+                            {t.origin && t.destination ? `${t.origin} → ${t.destination} • ` : ""}
+                            {new Date(t.start_at).toLocaleTimeString("en-IN", {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              timeZone: "UTC",
+                            })}{" "}
+                            –{" "}
+                            {new Date(t.end_at).toLocaleTimeString("en-IN", {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              timeZone: "UTC",
+                            })}{" "}
+                            UTC
+                          </p>
+                        </div>
+                        <div className="text-right text-sm font-bold text-[#102A43]">
+                          {formatMinorCurrency(t.cost_minor, t.currency)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-white p-5 text-center text-sm text-[#64748B]">
+                    Open day — no scheduled activities yet. Ideal for rest, transit, or flexible exploration.
+                  </div>
+                )
               ) : (
                 <ol className="relative mt-4 space-y-3 border-l-2 border-[#087F8C]/25 pl-4 sm:pl-5">
                   {dayActs.map((act, idx) => {

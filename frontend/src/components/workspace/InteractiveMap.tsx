@@ -29,6 +29,7 @@ export default function InteractiveMap({
   const mapRef = useRef<import("leaflet").Map | null>(null);
   const layerGroupRef = useRef<import("leaflet").LayerGroup | null>(null);
   const markersByKeyRef = useRef<Map<string, import("leaflet").Marker>>(new Map());
+  const resizeObserverRef = useRef<ResizeObserver | null>(null);
   const [tileError, setTileError] = useState(false);
 
   const visibleActivities = useMemo(() => {
@@ -89,12 +90,22 @@ export default function InteractiveMap({
 
       layerGroupRef.current = L.layerGroup().addTo(map);
       mapRef.current = map;
+
+      if (typeof ResizeObserver !== "undefined" && containerRef.current) {
+        const ro = new ResizeObserver(() => {
+          map.invalidateSize();
+        });
+        ro.observe(containerRef.current);
+        resizeObserverRef.current = ro;
+      }
     }
 
     init();
 
     return () => {
       cancelled = true;
+      resizeObserverRef.current?.disconnect();
+      resizeObserverRef.current = null;
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;

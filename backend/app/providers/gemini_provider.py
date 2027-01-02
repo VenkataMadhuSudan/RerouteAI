@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from typing import Any
 from uuid import uuid4
 
@@ -126,7 +127,19 @@ class GeminiProvider:
                 if msg.content:
                     parts.append(types.Part.from_text(text=msg.content))
                 for tc in msg.tool_calls:
-                    parts.append(types.Part.from_function_call(name=tc.name, args=tc.arguments))
+                    if tc.thought_signature:
+                        try:
+                            sig_bytes = base64.b64decode(tc.thought_signature)
+                        except Exception:
+                            sig_bytes = tc.thought_signature.encode("utf-8")
+                        parts.append(
+                            types.Part(
+                                function_call=types.FunctionCall(name=tc.name, args=tc.arguments),
+                                thought_signature=sig_bytes,
+                            )
+                        )
+                    else:
+                        parts.append(types.Part.from_function_call(name=tc.name, args=tc.arguments))
                 if parts:
                     contents.append(types.Content(role="model", parts=parts))
             elif msg.role == "tool":
@@ -191,11 +204,13 @@ class GeminiProvider:
                 raise LLMInvalidRequestError(
                     f"Gemini authentication failed ({err_name}).",
                     provider="gemini",
+                    allow_fallback=True,
                 ) from exc
             if "400" in err_str or "invalid_argument" in err_str or "invalid argument" in err_str:
                 raise LLMInvalidRequestError(
                     f"Gemini invalid request or tool schema ({err_name}).",
                     provider="gemini",
+                    allow_fallback=True,
                 ) from exc
             if "404" in err_str or "not_found" in err_str:
                 self._last_status = ProviderAvailabilityStatus.UNAVAILABLE
@@ -214,7 +229,27 @@ class GeminiProvider:
         self._last_status = ProviderAvailabilityStatus.CONNECTIVITY_VERIFIED
 
         tool_calls: list[LLMToolCall] = []
-        if getattr(raw, "function_calls", None):
+        candidates = getattr(raw, "candidates", None) or []
+        if candidates and getattr(candidates[0], "content", None) and getattr(candidates[0].content, "parts", None):
+            for part in candidates[0].content.parts:
+                fc = getattr(part, "function_call", None)
+                if fc is None:
+                    continue
+                raw_sig = getattr(part, "thought_signature", None)
+                sig_str: str | None = None
+                if isinstance(raw_sig, bytes):
+                    sig_str = base64.b64encode(raw_sig).decode("ascii")
+                elif isinstance(raw_sig, str) and raw_sig:
+                    sig_str = raw_sig
+                tool_calls.append(
+                    LLMToolCall(
+                        id=f"gem_{uuid4().hex[:10]}",
+                        name=fc.name,
+                        arguments=dict(fc.args) if fc.args else {},
+                        thought_signature=sig_str,
+                    )
+                )
+        elif getattr(raw, "function_calls", None):
             for fc in raw.function_calls:
                 tool_calls.append(
                     LLMToolCall(

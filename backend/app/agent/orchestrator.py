@@ -196,11 +196,27 @@ class AgentOrchestrator:
                 if isinstance(exc, LLMTimeoutError)
                 else "unavailable"
             )
-            ai_msg = (
-                f"AI provider error ({status_code}): {exc}. "
-                "Deterministic trip planning, recovery, and simulation endpoints remain available."
-            )
             evidence, prov, prop_id, _ = GroundingVerifier.build_evidence(executed_records)
+            if executed_records:
+                ai_msg = (
+                    "I retrieved your verified trip data, though I couldn't complete the full AI summary right now. "
+                    "You can review the checked data below or try again."
+                )
+            elif status_code == "rate_limited":
+                ai_msg = (
+                    "Your travel assistant is temporarily busy due to rate limits. "
+                    "Please wait a moment and try again, or use the workspace tabs directly."
+                )
+            elif status_code == "timeout":
+                ai_msg = (
+                    "Your travel assistant took too long to respond. "
+                    "Please try again, or use the workspace tabs directly."
+                )
+            else:
+                ai_msg = (
+                    "Your travel assistant is temporarily unavailable. "
+                    "Please try again, or use the workspace tabs directly."
+                )
             resp_id = ConversationMemory.append_turn(
                 db,
                 trip_id=trip_id,
@@ -215,6 +231,7 @@ class AgentOrchestrator:
                     "evidence": evidence,
                     "provenance": prov,
                     "proposal_id": prop_id,
+                    "failed_turn": True,
                 },
             )
             return ChatResponse(

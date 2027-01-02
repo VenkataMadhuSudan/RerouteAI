@@ -225,7 +225,7 @@ export function TripWizard() {
           <div>
             <h2 className="font-display text-2xl font-bold text-[#102A43]">Where are you travelling?</h2>
             <p className="mt-1 text-sm text-[#64748B]">
-              Enter your starting city and destination to initialize your Trip Digital Twin.
+              Tell us where you&apos;re starting from and where you&apos;d love to go.
             </p>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">

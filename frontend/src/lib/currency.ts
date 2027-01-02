@@ -33,3 +33,30 @@ export function formatMinutesToTime(minFromMidnight: number): string {
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12}:${String(m).padStart(2, "0")} ${period}`;
 }
+
+export function formatDateRange(startIso: string, endIso: string): string {
+  const start = new Date(`${startIso}T00:00:00Z`);
+  const end = new Date(`${endIso}T00:00:00Z`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return `${startIso} – ${endIso}`;
+  }
+  const sDay = start.getUTCDate();
+  const eDay = end.getUTCDate();
+  const sMonth = start.toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
+  const eMonth = end.toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
+  const sYear = start.getUTCFullYear();
+  const eYear = end.getUTCFullYear();
+
+  if (sYear === eYear && sMonth === eMonth) {
+    return `${sDay}–${eDay} ${sMonth} ${sYear}`;
+  }
+  if (sYear === eYear) {
+    return `${sDay} ${sMonth} – ${eDay} ${eMonth} ${sYear}`;
+  }
+  return `${sDay} ${sMonth} ${sYear} – ${eDay} ${eMonth} ${eYear}`;
+}
+
+export function capitalizeWord(value: string): string {
+  if (!value) return value;
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}

@@ -63,8 +63,8 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     # AI Provider & Orchestrator Settings
-    llm_provider: str = "gemini"
-    llm_fallback_provider: str = "groq"
+    llm_provider: str = "groq"
+    llm_fallback_provider: str = "gemini"
     gemini_api_key: str = Field(default="", repr=False)
     gemini_model: str = "gemini-3.5-flash-lite"
     groq_api_key: str = Field(default="", repr=False)

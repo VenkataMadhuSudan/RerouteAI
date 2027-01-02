@@ -65,7 +65,7 @@ class GroqProvider:
         if self._client is None:
             from groq import Groq
 
-            self._client = Groq(api_key=self._api_key)
+            self._client = Groq(api_key=self._api_key, max_retries=0)
         return self._client
 
     async def generate(
@@ -143,8 +143,19 @@ class GroqProvider:
             if "429" in err_str or "rate_limit" in err_str or "rate limit" in err_str:
                 self._last_status = ProviderAvailabilityStatus.RATE_LIMITED
                 raise LLMRateLimitError("Groq rate limit exceeded.", provider="groq", retryable=True) from exc
+            if "404" in err_str or "not_found" in err_str or "model_not_found" in err_str:
+                self._last_status = ProviderAvailabilityStatus.UNAVAILABLE
+                raise LLMInvalidRequestError(
+                    f"Groq model '{self._model}' unavailable ({type(exc).__name__}).",
+                    provider="groq",
+                    allow_fallback=True,
+                ) from exc
             if "401" in err_str or "403" in err_str or "400" in err_str or "invalid_api_key" in err_str:
-                raise LLMInvalidRequestError(f"Groq request rejected: {type(exc).__name__}", provider="groq") from exc
+                raise LLMInvalidRequestError(
+                    f"Groq request rejected: {type(exc).__name__}",
+                    provider="groq",
+                    allow_fallback=True,
+                ) from exc
             self._last_status = ProviderAvailabilityStatus.UNAVAILABLE
             raise LLMUnavailableError(f"Groq provider error: {type(exc).__name__}", provider="groq", retryable=True) from exc
 

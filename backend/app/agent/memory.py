@@ -80,6 +80,9 @@ class ConversationMemory:
         version_changed = False
 
         for r in conv_rows:
+            is_failed = any(isinstance(meta, dict) and meta.get("failed_turn") for meta in (r.tool_calls_json or []))
+            if is_failed:
+                continue
             messages.append(LLMMessage(role=r.role if r.role in {"user", "assistant"} else "assistant", content=r.content))
             for meta in r.tool_calls_json or []:
                 if isinstance(meta, dict):

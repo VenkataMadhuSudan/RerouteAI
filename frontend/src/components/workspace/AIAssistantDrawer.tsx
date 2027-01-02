@@ -277,8 +277,27 @@ export function AIAssistantDrawer({
   }, [persistedMsgs, turns.length]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [turns.length, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    const isModalViewport = typeof window !== "undefined" && window.innerWidth < 1024;
+    const prevOverflow = document.body.style.overflow;
+    if (isModalViewport) {
+      document.body.style.overflow = "hidden";
+    }
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (isModalViewport) {
+        document.body.style.overflow = prevOverflow;
+      }
+    };
+  }, [open, onClose]);
 
   const chatMutation = useMutation({
     mutationFn: ({ message, requestId }: { message: string; requestId: string }) =>
@@ -343,21 +362,28 @@ export function AIAssistantDrawer({
   if (!open) return null;
 
   return (
-    <aside
-      aria-label="Travel AI Assistant"
-      className="fixed inset-0 z-50 flex flex-col bg-white lg:left-auto lg:top-20 lg:right-4 lg:bottom-4 lg:w-[400px] lg:rounded-3xl lg:border lg:border-slate-200 lg:shadow-lg"
-    >
-      {/* HEADER */}
-      <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#087F8C] text-white">
-            <Bot className="h-4 w-4" aria-hidden="true" />
+    <>
+      {/* Backdrop for tablet/mobile overlay drawer */}
+      <div
+        className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-[1px] lg:hidden"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <aside
+        aria-label="Travel AI Assistant"
+        className="fixed inset-y-0 right-0 z-50 flex h-[100dvh] w-full flex-col bg-white shadow-xl sm:w-[400px] lg:sticky lg:top-20 lg:inset-auto lg:h-[calc(100vh-5.5rem)] lg:w-[380px] xl:w-[400px] lg:shrink-0 lg:rounded-3xl lg:border lg:border-slate-200 lg:shadow-sm"
+      >
+        {/* HEADER */}
+        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#087F8C] text-white">
+              <Bot className="h-4 w-4" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="font-display text-sm font-bold text-[#102A43]">Travel Assistant</h2>
+              <p className="text-[11px] text-[#64748B]">Your personal travel companion</p>
+            </div>
           </div>
-          <div>
-            <h2 className="font-display text-sm font-bold text-[#102A43]">Travel Assistant</h2>
-            <p className="text-[11px] text-[#64748B]">Grounded in your trip tools</p>
-          </div>
-        </div>
         <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -408,74 +434,108 @@ export function AIAssistantDrawer({
           </div>
         )}
 
-        {turns.map((turn) => (
-          <div
-            key={turn.id}
-            className={`flex flex-col ${turn.role === "user" ? "items-end" : "items-start"}`}
-          >
+        {turns.map((turn, turnIdx) => {
+          const successfulTools = (turn.tools || []).filter((t) => !t.error);
+          const isFailedAssistant = turn.role === "assistant" && turn.aiAvailable === false;
+          const prevUserTurn =
+            isFailedAssistant && turnIdx > 0 && turns[turnIdx - 1]?.role === "user"
+              ? turns[turnIdx - 1]
+              : null;
+
+          return (
             <div
-              className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-sm whitespace-pre-wrap ${
-                turn.role === "user"
-                  ? "bg-[#102A43] text-white"
-                  : "border border-slate-200 bg-[#F8FAF9] text-[#102A43]"
-              }`}
+              key={turn.id}
+              className={`flex flex-col ${turn.role === "user" ? "items-end" : "items-start"}`}
             >
-              {turn.content}
-            </div>
-
-            {turn.role === "assistant" && (
-              <div className="mt-1.5 w-full max-w-[92%] space-y-1.5">
-                {turn.provenance && turn.provenance.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
-                    {turn.provenance.map((p) => (
-                      <DataProvenanceBadge key={p} provenance={p} />
-                    ))}
-                  </div>
-                )}
-
-                {turn.tools && turn.tools.length > 0 && (
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedToolsFor(expandedToolsFor === turn.id ? null : turn.id)
-                      }
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#087F8C]"
-                    >
-                      <Sparkles className="h-3 w-3" aria-hidden="true" />
-                      How I checked this ({turn.tools.length})
-                      {expandedToolsFor === turn.id ? (
-                        <ChevronUp className="h-3 w-3" />
-                      ) : (
-                        <ChevronDown className="h-3 w-3" />
-                      )}
-                    </button>
-                    {expandedToolsFor === turn.id && (
-                      <ul className="mt-1.5 space-y-1 rounded-xl border border-slate-200 bg-white p-2.5 text-[11px] text-[#64748B]">
-                        {turn.tools.map((t, idx) => (
-                          <li key={idx} className="flex items-center justify-between gap-2">
-                            <span className="font-medium text-[#102A43]">
-                              {TOOL_LABELS[t.tool_name] || t.tool_name}
-                            </span>
-                            <span>{Math.round(t.duration_ms)} ms</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                )}
-
-                {turn.proposalId && (
-                  <ProposalCard
-                    tripId={tripId}
-                    proposalId={turn.proposalId}
-                    onApproved={() => {}}
-                  />
-                )}
+              <div
+                className={`max-w-[90%] break-words rounded-2xl px-3.5 py-2.5 text-sm whitespace-pre-wrap ${
+                  turn.role === "user"
+                    ? "bg-[#102A43] text-white"
+                    : isFailedAssistant
+                    ? "border border-amber-200 bg-[#FFFBEB] text-[#92400E]"
+                    : "border border-slate-200 bg-[#F8FAF9] text-[#102A43]"
+                }`}
+              >
+                {turn.content}
               </div>
-            )}
-          </div>
-        ))}
+
+              {turn.role === "assistant" && (
+                <div className="mt-1.5 w-full max-w-[92%] space-y-1.5">
+                  {(!isFailedAssistant || successfulTools.length > 0) &&
+                    turn.provenance &&
+                    turn.provenance.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {turn.provenance.map((p) => (
+                          <DataProvenanceBadge key={p} provenance={p} />
+                        ))}
+                      </div>
+                    )}
+
+                  {successfulTools.length > 0 && (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedToolsFor(expandedToolsFor === turn.id ? null : turn.id)
+                        }
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#087F8C]"
+                      >
+                        <Sparkles className="h-3 w-3" aria-hidden="true" />
+                        How I checked this ({successfulTools.length})
+                        {expandedToolsFor === turn.id ? (
+                          <ChevronUp className="h-3 w-3" />
+                        ) : (
+                          <ChevronDown className="h-3 w-3" />
+                        )}
+                      </button>
+                      {expandedToolsFor === turn.id && (
+                        <ul className="mt-1.5 space-y-1 rounded-xl border border-slate-200 bg-white p-2.5 text-[11px] text-[#64748B]">
+                          {successfulTools.map((t, idx) => (
+                            <li key={idx} className="flex items-center justify-between gap-2">
+                              <span className="font-medium text-[#102A43]">
+                                {TOOL_LABELS[t.tool_name] || t.tool_name}
+                              </span>
+                              <span>{Math.round(t.duration_ms)} ms</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+
+                  {isFailedAssistant && (
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      {prevUserTurn && (
+                        <SecondaryButton
+                          onClick={() => sendMessage(prevUserTurn.content)}
+                          disabled={Boolean(pendingRequestId)}
+                          className="px-2.5 py-1 text-xs"
+                        >
+                          Retry
+                        </SecondaryButton>
+                      )}
+                      <button
+                        type="button"
+                        onClick={startNewConversation}
+                        className="text-xs font-semibold text-[#087F8C] hover:underline"
+                      >
+                        New conversation
+                      </button>
+                    </div>
+                  )}
+
+                  {turn.proposalId && (
+                    <ProposalCard
+                      tripId={tripId}
+                      proposalId={turn.proposalId}
+                      onApproved={() => {}}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
 
         {chatMutation.isPending && (
           <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-[#F8FAF9] px-3.5 py-2.5 text-xs text-[#64748B]">
@@ -531,6 +591,7 @@ export function AIAssistantDrawer({
         </div>
       </form>
     </aside>
+    </>
   );
 }
 

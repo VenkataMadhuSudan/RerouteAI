@@ -2,8 +2,9 @@
 
 import React, { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Bot, Calendar, MapPin, SlidersHorizontal, Users } from "lucide-react";
+import { Calendar, MapPin, SlidersHorizontal, Users } from "lucide-react";
 import { apiClient, ApiError } from "@/lib/api";
+import { capitalizeWord, formatDateRange } from "@/lib/currency";
 import type { TravelPace, TripDigitalTwin } from "@/lib/types";
 import { useToast } from "@/components/providers/QueryProvider";
 import { PrimaryButton, SecondaryButton } from "@/components/ui/Buttons";
@@ -11,20 +12,15 @@ import { DataProvenanceBadge, StatusBadge } from "@/components/ui/Badges";
 
 export function DestinationHeader({
   twin,
-  onToggleAssistant,
-  assistantOpen,
 }: {
   twin: TripDigitalTwin;
-  onToggleAssistant: () => void;
-  assistantOpen: boolean;
 }) {
   const queryClient = useQueryClient();
   const { pushToast } = useToast();
   const [editingPace, setEditingPace] = useState(false);
   const [pace, setPace] = useState<TravelPace>(twin.preferences?.pace || "moderate");
 
-  const isKerala = twin.trip.destination.toLowerCase().includes("kerala");
-  const coverSrc = isKerala ? "/images/kerala-hero.jpg" : "/images/kerala-munnar.jpg";
+  const coverSrc = twin.trip.is_demo ? "/images/kerala-hero.jpg" : "/images/kerala-munnar.jpg";
 
   const updatePrefsMutation = useMutation({
     mutationFn: (nextPace: TravelPace) =>
@@ -51,21 +47,21 @@ export function DestinationHeader({
   });
 
   return (
-    <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xs">
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
       <div className="grid items-stretch md:grid-cols-12">
-        <div className="relative h-40 md:col-span-4 md:h-auto">
+        <div className="relative h-32 md:col-span-3 md:h-auto">
           <img
             src={coverSrc}
             alt={`${twin.trip.destination} destination cover`}
             className="h-full w-full object-cover"
           />
-          <div className="absolute left-3 top-3">
+          <div className="absolute left-2.5 top-2.5">
             <DataProvenanceBadge provenance={twin.trip.provenance} isDemo={twin.trip.is_demo} />
           </div>
         </div>
 
-        <div className="flex flex-col justify-between p-5 sm:p-6 md:col-span-8">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col justify-between p-4 sm:px-5 sm:py-4 md:col-span-9">
+          <div className="flex flex-wrap items-start justify-between gap-2.5">
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge
@@ -77,23 +73,23 @@ export function DestinationHeader({
                   tone={twin.active_version ? "success" : "warning"}
                 />
                 {twin.preferences && (
-                  <StatusBadge label={`${twin.preferences.pace} pace`} tone="neutral" />
+                  <StatusBadge label={`${capitalizeWord(twin.preferences.pace)} pace`} tone="neutral" />
                 )}
               </div>
-              <h1 className="mt-2 font-display text-2xl font-extrabold text-[#102A43] sm:text-3xl">
+              <h1 className="mt-1.5 font-display text-xl font-extrabold text-[#102A43] sm:text-2xl">
                 {twin.trip.title}
               </h1>
-              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-[#64748B]">
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#64748B] sm:text-sm">
                 <span className="inline-flex items-center gap-1.5">
-                  <MapPin className="h-4 w-4 text-[#087F8C]" aria-hidden="true" />
+                  <MapPin className="h-3.5 w-3.5 text-[#087F8C]" aria-hidden="true" />
                   {twin.trip.origin} to {twin.trip.destination}
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <Calendar className="h-4 w-4 text-[#087F8C]" aria-hidden="true" />
-                  {twin.trip.start_date} – {twin.trip.end_date} ({twin.trip.duration_days} days)
+                  <Calendar className="h-3.5 w-3.5 text-[#087F8C]" aria-hidden="true" />
+                  {formatDateRange(twin.trip.start_date, twin.trip.end_date)} ({twin.trip.duration_days} days)
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <Users className="h-4 w-4 text-[#087F8C]" aria-hidden="true" />
+                  <Users className="h-3.5 w-3.5 text-[#087F8C]" aria-hidden="true" />
                   {twin.trip.num_travellers} travellers
                 </span>
               </div>
@@ -102,15 +98,11 @@ export function DestinationHeader({
             <div className="flex flex-wrap items-center gap-2">
               <SecondaryButton
                 onClick={() => setEditingPace((e) => !e)}
-                className="px-3.5 py-2 text-xs"
+                className="px-3 py-1.5 text-xs"
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                 Edit preferences
               </SecondaryButton>
-              <PrimaryButton onClick={onToggleAssistant} className="px-4 py-2 text-xs">
-                <Bot className="h-3.5 w-3.5" aria-hidden="true" />
-                {assistantOpen ? "Hide Assistant" : "AI Assistant"}
-              </PrimaryButton>
             </div>
           </div>
 

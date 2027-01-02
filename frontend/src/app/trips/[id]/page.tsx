@@ -144,8 +144,8 @@ export default function TripWorkspacePage({
         </div>
       </header>
 
-      <div className="mx-auto flex w-full max-w-[1440px] flex-1 gap-6 px-4 py-6 sm:px-6 lg:py-8">
-        <main className="min-w-0 flex-1 space-y-6">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-1 gap-6 px-4 py-5 sm:px-6 lg:py-6">
+        <main className="min-w-0 flex-1 space-y-5">
           {isLoading && <LoadingSkeleton rows={4} />}
 
           {isError && (
@@ -162,11 +162,7 @@ export default function TripWorkspacePage({
 
           {!isLoading && !isError && twin && (
             <>
-              <DestinationHeader
-                twin={twin}
-                assistantOpen={assistantOpen}
-                onToggleAssistant={() => setAssistantOpen((o) => !o)}
-              />
+              <DestinationHeader twin={twin} />
 
               {twin.data_availability_notice && (
                 <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-[#FFFBEB] p-4 text-sm text-[#92400E]">
@@ -207,7 +203,7 @@ export default function TripWorkspacePage({
 
               {/* FINANCIAL SUMMARY ROW (Overview & Budget) */}
               {(activeTab === "overview" || activeTab === "budget") && (
-                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
                   {[
                     {
                       label: "Total group budget",
@@ -254,16 +250,16 @@ export default function TripWorkspacePage({
                   ].map((card) => (
                     <div
                       key={card.label}
-                      className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+                      className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5"
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-medium text-[#64748B]">{card.label}</span>
                         {card.icon}
                       </div>
-                      <p className="mt-2 font-display text-2xl font-bold text-[#102A43]">
+                      <p className="mt-1.5 font-display text-lg font-bold text-[#102A43] sm:text-2xl">
                         {card.value}
                       </p>
-                      <p className="mt-1 text-xs text-[#64748B]">{card.sub}</p>
+                      <p className="mt-0.5 text-[11px] text-[#64748B] sm:text-xs">{card.sub}</p>
                     </div>
                   ))}
                 </div>
@@ -373,6 +369,7 @@ export default function TripWorkspacePage({
                             onSelectDay={setSelectedDay}
                             selectedActivityKey={selectedActivityKey}
                             onSelectActivity={handleSelectActivity}
+                            transportationBookings={twin.transportation_bookings}
                           />
                         </div>
                         <div

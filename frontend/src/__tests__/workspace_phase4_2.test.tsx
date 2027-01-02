@@ -6,6 +6,7 @@ import { OptimizationPreviewPanel } from "@/components/workspace/OptimizationPre
 import { BudgetAnalytics } from "@/components/workspace/BudgetAnalytics";
 import { TripReadinessCard } from "@/components/workspace/TripReadinessCard";
 import { AIAssistantDrawer } from "@/components/workspace/AIAssistantDrawer";
+import { ItineraryTimeline } from "@/components/workspace/ItineraryTimeline";
 import { apiClient, ApiError } from "@/lib/api";
 import type { OptimizationResult, ScheduledActivity } from "@/lib/types";
 
@@ -288,5 +289,100 @@ describe("Phase 4.2 Workspace Components", () => {
     await waitFor(() => {
       expect(approveSpy).toHaveBeenCalledWith("trip-1", "prop-rec-1");
     });
+  });
+
+  it("renders consumer-friendly error with Retry and hides tool badges when AI fails with zero tools", async () => {
+    const chatSpy = vi
+      .spyOn(apiClient, "chatWithAgent")
+      .mockResolvedValueOnce({
+        response_id: "resp-fail",
+        conversation_id: "conv-err",
+        request_id: "req-err-1",
+        answer: "Your travel assistant is temporarily unavailable. Please try again.",
+        provider_used: "groq",
+        ai_available: false,
+        ai_status: "unavailable",
+        tools_executed: [],
+        evidence: {},
+        provenance: ["curated"],
+        warnings: ["Internal diagnostic"],
+        proposal_id: null,
+        requires_user_approval: false,
+        active_state_modified: false,
+        total_latency_ms: 300,
+      })
+      .mockResolvedValueOnce({
+        response_id: "resp-ok",
+        conversation_id: "conv-err",
+        request_id: "req-err-2",
+        answer: "You have ₹1,400 left.",
+        provider_used: "groq",
+        ai_available: true,
+        ai_status: "ok",
+        tools_executed: [{ tool_name: "get_budget", duration_ms: 210, cached_hit: false, side_effect: "read_only" }],
+        evidence: {},
+        provenance: ["estimated"],
+        warnings: [],
+        proposal_id: null,
+        requires_user_approval: false,
+        active_state_modified: false,
+        total_latency_ms: 520,
+      });
+
+    renderWithQuery(<AIAssistantDrawer tripId="trip-err" open={true} onClose={vi.fn()} />);
+    expect(screen.getByText("Your personal travel companion")).toBeInTheDocument();
+
+    const input = screen.getByLabelText("Message travel assistant");
+    fireEvent.change(input, { target: { value: "How much can we spend?" } });
+    fireEvent.click(screen.getByRole("button", { name: /send message/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/temporarily unavailable/i)).toBeInTheDocument();
+      expect(screen.queryByText(/How I checked this/i)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => {
+      expect(chatSpy).toHaveBeenCalledTimes(2);
+      expect(screen.getByText(/₹1,400 left/i)).toBeInTheDocument();
+      expect(screen.getByText(/How I checked this/i)).toBeInTheDocument();
+    });
+  });
+
+  it("renders departure transport on Day 5 when no activities are scheduled", () => {
+    renderWithQuery(
+      <ItineraryTimeline
+        startDate="2027-02-10"
+        durationDays={5}
+        activities={sampleActs}
+        currency="INR"
+        selectedDay={4}
+        onSelectDay={vi.fn()}
+        selectedActivityKey={null}
+        onSelectActivity={vi.fn()}
+        transportationBookings={[
+          {
+            id: "tr-ret",
+            trip_id: "trip-1",
+            booking_type: "transport",
+            title: "Sabari Express Return",
+            origin: "Ernakulam",
+            destination: "Hyderabad",
+            start_at: "2027-02-14T18:30:00Z",
+            end_at: "2027-02-15T14:00:00Z",
+            cost_minor: 600000,
+            currency: "INR",
+            is_locked: true,
+            status: "booked",
+            delay_minutes: 0,
+            provenance: "estimated",
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("Departure day")).toBeInTheDocument();
+    expect(screen.getByText("Sabari Express Return")).toBeInTheDocument();
   });
 });
