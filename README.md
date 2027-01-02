@@ -4,7 +4,7 @@
 
 Reroute AI is an agentic travel intelligence platform built for the **Product Space Agentic AI Hackathon** (PS5 — TravelPilot: Intelligent Trip Planning & Disruption Management Agent).
 
-> **Current Status:** Phase 4.3 — Interactive Disruption Centre & What-If Simulation Laboratory (`/trips/[id]/simulate`), Before-and-After & Map Comparison, Infeasibility Diagnostics, Explicit Proposal Approval, and Decision & Immutable Version History (`/trips/[id]/decisions`) implemented alongside Neon PostgreSQL + FastAPI + OR-Tools + Agentic AI Backend. (Local/controlled demonstration build; authentication deferred.)
+> **Current Status:** Phase 5.1 — Real-World Weather Intelligence (Open-Meteo), OSRM Road Routing & Geometry, Arrival/Departure Geographical Anchors, Interactive Road Route Map, and Weather AI Tools implemented alongside Neon PostgreSQL + FastAPI + OR-Tools + Agentic AI Backend. (Local/controlled demonstration build; authentication deferred.)
 
 ---
 

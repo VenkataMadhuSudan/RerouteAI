@@ -456,3 +456,69 @@ def list_trip_decisions(trip_id: str, db: Session = Depends(get_db)) -> list[Dec
         .all()
     )
     return [DecisionLogSchema.model_validate(r) for r in rows]
+
+
+# ==============================================================================
+# Phase 5.1 — Real-World Weather & Road Routing Intelligence
+# ==============================================================================
+
+
+@router.get("/trips/{trip_id}/weather", tags=["Weather"])
+async def get_trip_weather(trip_id: str, db: Session = Depends(get_db)) -> dict[str, object]:
+    """Retrieve live Open-Meteo weather forecast (or horizon limitation) and activity advisories."""
+    from app.services.weather_service import WeatherService
+
+    report = await run_in_threadpool(WeatherService.get_trip_weather, db, trip_id)
+    return report.model_dump(mode="json")
+
+
+@router.get("/trips/{trip_id}/weather/risks", tags=["Weather"])
+async def get_trip_weather_risks(trip_id: str, db: Session = Depends(get_db)) -> list[dict[str, object]]:
+    """Retrieve transparent activity-level weather risk advisories."""
+    from app.services.weather_service import WeatherService
+
+    report = await run_in_threadpool(WeatherService.get_trip_weather, db, trip_id)
+    return [a.model_dump(mode="json") for a in report.advisories]
+
+
+@router.get("/trips/{trip_id}/routes", tags=["Routing"])
+async def get_trip_routes(trip_id: str, db: Session = Depends(get_db)) -> list[dict[str, object]]:
+    """Retrieve day-by-day road route segments and Leaflet geometries."""
+    from app.services.routing_service import RoutingService
+
+    plans = await run_in_threadpool(RoutingService.get_trip_routes, db, trip_id)
+    return [p.model_dump(mode="json") for p in plans]
+
+
+@router.get("/trips/{trip_id}/routes/day/{day_index}", tags=["Routing"])
+async def get_trip_day_route(
+    trip_id: str,
+    day_index: int,
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Retrieve road route segments and geometry for a specific trip day."""
+    from app.services.routing_service import RoutingService
+
+    if day_index < 0:
+        raise HTTPException(status_code=422, detail="day_index must be >= 0.")
+    plan = await run_in_threadpool(RoutingService.get_day_route, db, trip_id, day_index)
+    return plan.model_dump(mode="json")
+
+
+@router.get("/providers/status", tags=["Providers"])
+def get_external_providers_status() -> dict[str, object]:
+    """Return safe configuration, cache, and cooldown status for external weather, routing, and AI providers."""
+    from app.providers.open_meteo import OpenMeteoProvider
+    from app.providers.osrm import OSRMProvider
+    from app.services.provider_cache import routing_cache, weather_cache
+
+    return {
+        "live_external_providers_enabled": settings.enable_live_external_providers,
+        "weather": OpenMeteoProvider().status_summary(),
+        "routing": OSRMProvider().status_summary(),
+        "cache": {
+            "weather": weather_cache.stats(),
+            "routing": routing_cache.stats(),
+        },
+        "ai": ProviderRouter.from_settings(settings).get_status_summary(),
+    }

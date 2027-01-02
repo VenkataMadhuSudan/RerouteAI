@@ -431,3 +431,80 @@ export interface DecisionLogItem {
   approval_status: string;
   created_at: string;
 }
+
+export interface DailyWeatherForecast {
+  date: string;
+  temp_max_c?: number | null;
+  temp_min_c?: number | null;
+  apparent_temp_max_c?: number | null;
+  precipitation_prob_pct?: number | null;
+  precipitation_mm?: number | null;
+  wind_speed_max_kmh?: number | null;
+  weather_code?: number | null;
+  condition_label: string;
+  is_severe_rain: boolean;
+}
+
+export interface ActivityWeatherAdvisory {
+  activity_id?: string | null;
+  activity_name: string;
+  day_index: number;
+  date: string;
+  is_outdoor: boolean;
+  weather_sensitive: boolean;
+  concern_level: "low_concern" | "moderate_concern" | "high_concern" | "insufficient_information";
+  advisory_summary: string;
+  recommended_action?: string | null;
+  observation?: DailyWeatherForecast | null;
+  horizon_status: string;
+  provenance: string;
+}
+
+export interface TripWeatherReport {
+  trip_id: string;
+  destination: string;
+  horizon_status:
+    | "current_weather"
+    | "available_forecast"
+    | "outside_forecast_horizon"
+    | "historical"
+    | "simulated"
+    | "unavailable";
+  horizon_message?: string | null;
+  provider: string;
+  retrieved_at: string;
+  cached: boolean;
+  fallback_used: boolean;
+  attribution: string;
+  limitations: string[];
+  daily_forecasts: DailyWeatherForecast[];
+  advisories: ActivityWeatherAdvisory[];
+}
+
+export interface RouteGeometryResult {
+  origin_id: string;
+  dest_id: string;
+  origin_name: string;
+  dest_name: string;
+  route_type: "road_route" | "estimated_connection" | "fixed_transport" | "unavailable";
+  distance_km?: number | null;
+  duration_min?: number | null;
+  geometry_coords: Array<[number, number]>;
+  mode: string;
+  provider: string;
+  provenance: DataProvenance;
+  confidence: string;
+  attribution: string;
+  limitations: string[];
+}
+
+export interface DayRoutePlan {
+  day_index: number;
+  total_road_distance_km: number;
+  total_travel_time_min: number;
+  segments: RouteGeometryResult[];
+  has_verified_road_geometry: boolean;
+  has_estimated_fallback: boolean;
+  attribution: string;
+  limitations: string[];
+}

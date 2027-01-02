@@ -36,6 +36,9 @@ const TOOL_LABELS: Record<string, string> = {
   simulate_scenario: "Simulated the requested change",
   compare_itineraries: "Compared original and revised plans",
   get_decision_history: "Checked decision history",
+  get_weather_forecast: "Checked weather forecast",
+  get_weather_risks: "Assessed weather risks",
+  get_route_information: "Checked road routing & travel times",
 };
 
 const SUGGESTED_PROMPTS = [

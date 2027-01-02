@@ -6,11 +6,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.optimizer import CandidateActivity, OptimizationProblem, OriginalAssignment
-from app.core.travel_matrix import GeoLocation, TravelTimeMatrix
+from app.core.travel_matrix import GeoLocation
 from app.db.models import Activity
 from app.schemas.common import DataProvenance, ExpenseCategory, ExpenseStatus
 from app.schemas.digital_twin import TripDigitalTwinSnapshot
 from app.schemas.optimization import DisruptionEventRequest, DisruptionImpactReport, DisruptionType
+from app.services.routing_service import RoutingService
 
 
 class ProblemBuilder:
@@ -64,19 +65,35 @@ class ProblemBuilder:
             elif event.budget_reduction_minor is not None:
                 effective_budget_minor = max(0, trip.total_budget_minor - event.budget_reduction_minor)
 
-        # Day windows (default 08:00-22:00; Day 0 & Last Day bounded by transport bookings)
+        # Day windows (default 08:00-22:00; Day 0 & Last Day bounded by transport bookings + processing/boarding buffers)
         day_start_min: dict[int, int] = {d: 480 for d in range(trip.duration_days)}
         day_end_min: dict[int, int] = {d: 1320 for d in range(trip.duration_days)}
+        arrival_anchor_loc: GeoLocation | None = None
+        departure_anchor_loc: GeoLocation | None = None
 
         for b in snapshot.transportation_bookings:
             if b.status.value == "cancelled":
                 continue
             if b.end_at.date() == trip.start_date:
-                arr = b.end_at.hour * 60 + b.end_at.minute + 60
+                arr = b.end_at.hour * 60 + b.end_at.minute + 30
                 day_start_min[0] = max(day_start_min[0], min(1320, arr))
+                if b.lat is not None and b.lon is not None:
+                    arrival_anchor_loc = GeoLocation(
+                        location_id=f"arrival_{b.id}",
+                        name=f"Arrival: {b.title}",
+                        lat=b.lat,
+                        lon=b.lon,
+                    )
             if b.start_at.date() == trip.end_date:
-                dep = b.start_at.hour * 60 + b.start_at.minute - 90
+                dep = b.start_at.hour * 60 + b.start_at.minute - 60
                 day_end_min[trip.duration_days - 1] = min(day_end_min[trip.duration_days - 1], max(480, dep))
+                if b.lat is not None and b.lon is not None:
+                    departure_anchor_loc = GeoLocation(
+                        location_id=f"departure_{b.id}",
+                        name=f"Departure: {b.title}",
+                        lat=b.lat,
+                        lon=b.lon,
+                    )
 
         if impact_report and impact_report.updated_arrival_min_day0 is not None:
             day_start_min[0] = max(day_start_min[0], impact_report.updated_arrival_min_day0)
@@ -165,20 +182,31 @@ class ProblemBuilder:
             candidates = (orig_cands + other_cands)[:candidate_limit]
             pruned = True
 
-        # Build TravelTimeMatrix over candidates + accommodation anchors
+        # Build TravelTimeMatrix over candidates + transport & accommodation anchors
         locations: list[GeoLocation] = [
             GeoLocation(location_id=c.activity_id, name=c.name, lat=c.lat, lon=c.lon) for c in candidates
         ]
+        seen_loc_ids = {loc.location_id for loc in locations}
         day_anchor_ids: dict[int, str] = {}
-        for idx, stay in enumerate(snapshot.accommodation_bookings):
-            loc_id = f"stay_{stay.id}"
-            if loc_id not in {l.location_id for l in locations}:
-                locations.append(GeoLocation(location_id=loc_id, name=stay.title, lat=stay.lat, lon=stay.lon))
-            for d in range(trip.duration_days):
-                if stay.start_at.date() <= trip.start_date and d == 0:
-                    day_anchor_ids[d] = loc_id
+        day_end_anchor_ids: dict[int, str] = {}
 
-        matrix = TravelTimeMatrix(locations)
+        if arrival_anchor_loc and arrival_anchor_loc.location_id not in seen_loc_ids:
+            locations.append(arrival_anchor_loc)
+            seen_loc_ids.add(arrival_anchor_loc.location_id)
+            day_anchor_ids[0] = arrival_anchor_loc.location_id
+
+        if departure_anchor_loc and departure_anchor_loc.location_id not in seen_loc_ids:
+            locations.append(departure_anchor_loc)
+            seen_loc_ids.add(departure_anchor_loc.location_id)
+            day_end_anchor_ids[trip.duration_days - 1] = departure_anchor_loc.location_id
+
+        for stay in snapshot.accommodation_bookings:
+            loc_id = f"stay_{stay.id}"
+            if loc_id not in seen_loc_ids:
+                locations.append(GeoLocation(location_id=loc_id, name=stay.title, lat=stay.lat, lon=stay.lon))
+                seen_loc_ids.add(loc_id)
+
+        matrix = RoutingService.build_travel_matrix(locations, use_live_matrix=True)
 
         original_assignments = [
             OriginalAssignment(
@@ -201,6 +229,7 @@ class ProblemBuilder:
             day_start_min=day_start_min,
             day_end_min=day_end_min,
             day_anchor_ids=day_anchor_ids,
+            day_end_anchor_ids=day_end_anchor_ids,
             original_assignments=original_assignments,
             weather_risk_days=weather_risk_days,
             candidate_pool_pruned=pruned,

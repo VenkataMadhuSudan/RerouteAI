@@ -30,6 +30,7 @@ import { ItineraryTimeline } from "@/components/workspace/ItineraryTimeline";
 import { OptimizationPreviewPanel } from "@/components/workspace/OptimizationPreviewPanel";
 import { BudgetAnalytics } from "@/components/workspace/BudgetAnalytics";
 import { TripReadinessCard } from "@/components/workspace/TripReadinessCard";
+import { WeatherStripCard } from "@/components/workspace/WeatherStripCard";
 import { BookingsPanel } from "@/components/workspace/BookingsPanel";
 import { AIAssistantDrawer } from "@/components/workspace/AIAssistantDrawer";
 
@@ -67,6 +68,20 @@ export default function TripWorkspacePage({
   } = useQuery({
     queryKey: ["digital-twin", tripId],
     queryFn: ({ signal }) => apiClient.getDigitalTwin(tripId, signal),
+  });
+
+  const { data: weather } = useQuery({
+    queryKey: ["trip-weather", tripId],
+    queryFn: ({ signal }) => apiClient.getTripWeather(tripId, signal),
+    enabled: Boolean(twin),
+    retry: 1,
+  });
+
+  const { data: routePlans = [] } = useQuery({
+    queryKey: ["trip-routes", tripId],
+    queryFn: ({ signal }) => apiClient.getTripRoutes(tripId, signal),
+    enabled: Boolean(twin),
+    retry: 1,
   });
 
   const generateMutation = useMutation({
@@ -285,9 +300,12 @@ export default function TripWorkspacePage({
                 </div>
               )}
 
-              {/* OVERVIEW READINESS */}
+              {/* OVERVIEW READINESS & WEATHER */}
               {activeTab === "overview" && (
-                <TripReadinessCard health={twin.health_assessment} />
+                <div className="space-y-4">
+                  <TripReadinessCard health={twin.health_assessment} />
+                  <WeatherStripCard weather={weather} tripId={twin.trip.id} />
+                </div>
               )}
 
               {/* ITINERARY & MAP SECTION */}
@@ -404,6 +422,7 @@ export default function TripWorkspacePage({
                               selectedDay={selectedDay}
                               selectedActivityKey={selectedActivityKey}
                               onSelectActivity={handleSelectActivity}
+                              routePlans={routePlans}
                             />
                           </div>
                         </div>

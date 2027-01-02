@@ -6,8 +6,8 @@ Maps every Core Product Requirement and Innovation Pillar to its responsible mod
 | :--- | :--- | :--- | :--- | :--- |
 | **FR-01** | Personalized trip creation | `trips` router, `TwinSvc`, `/new` Wizard | P1 / P4 | `test_create_trip_and_demo_seed` |
 | **FR-02** | Day-by-day itinerary generation | `CPSATOptimizer`, Timeline UI | P2 / P4 | `test_initial_schedule_feasibility` |
-| **FR-03** | Activity scheduling (hours, duration, travel) | `CPSATOptimizer`, `TravelTimeMatrix` | P2 | `test_sequence_dependent_travel_time` |
-| **FR-04** | Route optimization | `CPSATOptimizer` (`AddCircuit`), Leaflet Map | P2 / P4 | `test_route_minimizes_travel_time` |
+| **FR-03** | Activity scheduling (hours, duration, travel) | `CPSATOptimizer`, `TravelTimeMatrix`, `RoutingService` | P2 / P5.1 | `test_sequence_dependent_travel_time`, `test_osrm_coordinate_order_and_unreachable_preservation` |
+| **FR-04** | Route optimization | `CPSATOptimizer` (`AddCircuit`), Leaflet OSRM Map | P2 / P5.1 | `test_route_minimizes_travel_time`, `test_arrival_and_departure_geographical_anchors_and_kerala_baseline` |
 | **FR-05** | Transport & accommodation management | `TransportLeg`, `Accommodation` models | P1 | `test_fixed_booking_locks` |
 | **FR-06** | Daily & total budget calculation | `BudgetCalculator`, Recharts Analytics | P1 / P4 | `test_deterministic_budget_math` |
 | **FR-07** | Dynamic constraint modification | `PATCH /constraints`, `ConstraintValidator` | P2 / P3 | `test_constraint_update_triggers_validation` |

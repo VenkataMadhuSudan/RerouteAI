@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed, MapPinOff } from "lucide-react";
-import type { Booking, ScheduledActivity } from "@/lib/types";
+import type { Booking, DayRoutePlan, ScheduledActivity } from "@/lib/types";
 import { formatMinutesToTime } from "@/lib/currency";
 import { StatusBadge } from "@/components/ui/Badges";
 
@@ -12,6 +12,7 @@ interface MapProps {
   selectedDay: number | "all";
   selectedActivityKey: string | null;
   onSelectActivity: (act: ScheduledActivity, key: string) => void;
+  routePlans?: DayRoutePlan[];
   isPreview?: boolean;
 }
 
@@ -23,6 +24,7 @@ export default function InteractiveMap({
   selectedDay,
   selectedActivityKey,
   onSelectActivity,
+  routePlans = [],
   isPreview = false,
 }: MapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -140,7 +142,28 @@ export default function InteractiveMap({
         const color = DAY_COLORS[dayIdx % DAY_COLORS.length];
         const ordered = [...dayItems].sort((a, b) => a.act.start_min - b.act.start_min);
 
-        if (ordered.length > 1) {
+        const dayPlan = !isPreview ? routePlans.find((p) => p.day_index === dayIdx) : undefined;
+        if (dayPlan && dayPlan.segments.length > 0) {
+          dayPlan.segments.forEach((seg) => {
+            if (seg.geometry_coords.length >= 2) {
+              const isRoad = seg.route_type === "road_route";
+              const poly = L.polyline(seg.geometry_coords, {
+                color,
+                weight: isRoad ? 3.5 : 2.5,
+                opacity: isRoad ? 0.9 : 0.7,
+                dashArray: isRoad ? undefined : "6, 6",
+              }).addTo(group);
+              poly.bindPopup(
+                `<div style="font-family:Inter,sans-serif;font-size:12px;">
+                  <strong>${seg.origin_name} → ${seg.dest_name}</strong><br/>
+                  <span>${isRoad ? "OSRM road route" : "Estimated connection"}: ${
+                    seg.distance_km ?? "?"
+                  } km • ${seg.duration_min ?? "?"} min</span>
+                </div>`,
+              );
+            }
+          });
+        } else if (ordered.length > 1) {
           L.polyline(
             ordered.map((x) => [x.act.lat, x.act.lon] as [number, number]),
             {
@@ -196,7 +219,15 @@ export default function InteractiveMap({
     return () => {
       cancelled = true;
     };
-  }, [visibleActivities, selectedActivityKey, onSelectActivity, mappableStays]);
+  }, [visibleActivities, selectedActivityKey, onSelectActivity, mappableStays, routePlans, isPreview]);
+
+  const visiblePlans =
+    !isPreview && routePlans.length > 0
+      ? routePlans.filter((p) => selectedDay === "all" || p.day_index === selectedDay)
+      : [];
+  const hasVerifiedRoad = visiblePlans.some((p) => p.has_verified_road_geometry);
+  const hasEstimatedFallback =
+    isPreview || visiblePlans.length === 0 || visiblePlans.some((p) => p.has_estimated_fallback);
 
   if (visibleActivities.length === 0) {
     return (
@@ -213,11 +244,14 @@ export default function InteractiveMap({
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-[#F8FAF9] px-4 py-2.5">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="font-display text-xs font-bold text-[#102A43]">
             {isPreview ? "Suggested route preview" : "Trip route map"}
           </span>
-          <StatusBadge label="Approx. straight-line path" tone="warning" />
+          {hasVerifiedRoad && <StatusBadge label="Road route (OSRM)" tone="success" />}
+          {hasEstimatedFallback && (
+            <StatusBadge label="Approx. straight-line path" tone="warning" />
+          )}
         </div>
         <button
           type="button"
@@ -240,8 +274,13 @@ export default function InteractiveMap({
         className="h-[400px] w-full bg-slate-100 lg:h-[520px]"
         aria-label="Interactive trip route map"
       />
-      <div className="border-t border-slate-100 bg-white px-4 py-2 text-[11px] text-[#64748B]">
-        Dashed lines show approximate straight-line sequence connections (not verified road directions).
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-white px-4 py-2 text-[11px] text-[#64748B]">
+        <span>
+          {hasVerifiedRoad
+            ? "Solid lines show OSRM road routes; dashed lines show estimated connections."
+            : "Dashed lines show approximate straight-line sequence connections (not verified road directions)."}
+        </span>
+        {hasVerifiedRoad && <span>Routing by OSRM / OpenStreetMap</span>}
       </div>
     </div>
   );

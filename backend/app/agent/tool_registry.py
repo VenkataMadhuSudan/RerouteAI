@@ -85,6 +85,10 @@ class GetDecisionHistoryArgs(BaseModel):
     limit: int = Field(default=10, ge=1, le=30)
 
 
+class GetDayOptionalArgs(BaseModel):
+    day_index: int | None = Field(default=None, ge=0, description="Optional 0-indexed trip day")
+
+
 @dataclass(frozen=True)
 class RegisteredTool:
     name: str
@@ -367,6 +371,80 @@ def _tool_get_decision_history(db: Session, trip_id: str, args: BaseModel) -> di
     }
 
 
+def _tool_get_weather_forecast(db: Session, trip_id: str, args: BaseModel) -> dict[str, Any]:
+    assert isinstance(args, GetDayOptionalArgs)
+    from app.services.weather_service import WeatherService
+
+    report = WeatherService.get_trip_weather(db, trip_id)
+    data = report.model_dump(mode="json")
+    if args.day_index is not None:
+        snap = DigitalTwinService.get_snapshot(db, trip_id)
+        from datetime import timedelta
+
+        target_date = (snap.trip.start_date + timedelta(days=args.day_index)).isoformat()
+        data["daily_forecasts"] = [f for f in data["daily_forecasts"] if f["date"] == target_date]
+        data["advisories"] = [a for a in data["advisories"] if a["day_index"] == args.day_index]
+    return data
+
+
+def _tool_get_weather_risks(db: Session, trip_id: str, args: BaseModel) -> dict[str, Any]:
+    assert isinstance(args, GetDayOptionalArgs)
+    from app.services.weather_service import WeatherService
+
+    report = WeatherService.get_trip_weather(db, trip_id)
+    advisories = report.advisories
+    if args.day_index is not None:
+        advisories = [a for a in advisories if a.day_index == args.day_index]
+    return {
+        "trip_id": trip_id,
+        "horizon_status": report.horizon_status.value,
+        "horizon_message": report.horizon_message,
+        "advisories": [a.model_dump(mode="json") for a in advisories],
+        "attribution": report.attribution,
+        "provenance": [report.horizon_status.value],
+    }
+
+
+def _tool_get_route_information(db: Session, trip_id: str, args: BaseModel) -> dict[str, Any]:
+    assert isinstance(args, GetDayOptionalArgs)
+    from app.services.routing_service import RoutingService
+
+    if args.day_index is not None:
+        plans = [RoutingService.get_day_route(db, trip_id, args.day_index)]
+    else:
+        plans = RoutingService.get_trip_routes(db, trip_id)
+    # Strip heavy polyline coordinates for concise LLM context
+    summarized = []
+    for p in plans:
+        summarized.append(
+            {
+                "day_index": p.day_index,
+                "total_road_distance_km": p.total_road_distance_km,
+                "total_travel_time_min": p.total_travel_time_min,
+                "has_verified_road_geometry": p.has_verified_road_geometry,
+                "has_estimated_fallback": p.has_estimated_fallback,
+                "segments": [
+                    {
+                        "origin_name": s.origin_name,
+                        "dest_name": s.dest_name,
+                        "route_type": s.route_type.value,
+                        "distance_km": s.distance_km,
+                        "duration_min": s.duration_min,
+                        "provider": s.provider,
+                        "provenance": s.provenance.value,
+                    }
+                    for s in p.segments
+                ],
+                "attribution": p.attribution,
+            }
+        )
+    return {
+        "trip_id": trip_id,
+        "days": summarized,
+        "provenance": ["live" if any(d["has_verified_road_geometry"] for d in summarized) else "estimated"],
+    }
+
+
 TOOL_REGISTRY: dict[str, RegisteredTool] = {
     "get_trip_state": RegisteredTool(
         name="get_trip_state",
@@ -451,6 +529,27 @@ TOOL_REGISTRY: dict[str, RegisteredTool] = {
         args_model=GetDecisionHistoryArgs,
         side_effect=ToolSideEffectClass.READ_ONLY,
         handler=_tool_get_decision_history,
+    ),
+    "get_weather_forecast": RegisteredTool(
+        name="get_weather_forecast",
+        description="Retrieve live Open-Meteo weather forecast for trip dates and destination, or explain forecast horizon limits for distant future trips.",
+        args_model=GetDayOptionalArgs,
+        side_effect=ToolSideEffectClass.READ_ONLY,
+        handler=_tool_get_weather_forecast,
+    ),
+    "get_weather_risks": RegisteredTool(
+        name="get_weather_risks",
+        description="Assess weather concern levels (low, moderate, high, insufficient_information) for scheduled outdoor and indoor activities.",
+        args_model=GetDayOptionalArgs,
+        side_effect=ToolSideEffectClass.READ_ONLY,
+        handler=_tool_get_weather_risks,
+    ),
+    "get_route_information": RegisteredTool(
+        name="get_route_information",
+        description="Retrieve road distances, travel durations, and routing provenance (OSRM road_route vs Haversine estimated_connection) between scheduled activities.",
+        args_model=GetDayOptionalArgs,
+        side_effect=ToolSideEffectClass.READ_ONLY,
+        handler=_tool_get_route_information,
     ),
 }
 

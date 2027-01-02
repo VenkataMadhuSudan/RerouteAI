@@ -98,6 +98,7 @@ class OptimizationProblem:
     day_start_min: dict[int, int] = field(default_factory=dict)
     day_end_min: dict[int, int] = field(default_factory=dict)
     day_anchor_ids: dict[int, str] = field(default_factory=dict)
+    day_end_anchor_ids: dict[int, str] = field(default_factory=dict)
     original_assignments: list[OriginalAssignment] = field(default_factory=list)
     pinned_activity_ids: set[str] = field(default_factory=set)
     weather_risk_days: set[int] = field(default_factory=set)
@@ -392,11 +393,22 @@ class CPSATItineraryOptimizer:
                     if dep_to_i_dur > 0:
                         travel_expr_terms.append(dep_to_i_dur * arc_0_i)
 
-                # Activity i -> Depot (return arc: NO positive time propagation back to d_start!)
-                if i_feasible_d:
+                # Activity i -> Depot (return arc: enforce end-of-day anchor without wrapping to d_start!)
+                end_anchor_id = problem.day_end_anchor_ids.get(d)
+                i_to_end_dur = 0
+                i_to_end_avail = True
+                if end_anchor_id and end_anchor_id in problem.travel_matrix.location_ids and cands[i].activity_id in problem.travel_matrix.location_ids:
+                    seg_end = problem.travel_matrix.get_segment(cands[i].activity_id, end_anchor_id)
+                    i_to_end_avail = seg_end.available
+                    i_to_end_dur = seg_end.duration_min or 0
+
+                if i_feasible_d and i_to_end_avail and (eff_open_i + cands[i].duration_min + i_to_end_dur <= eff_close_i):
                     arc_i_0 = model.new_bool_var(f"z_{node_i}_0_{d}")
                     z[node_i, 0, d] = arc_i_0
                     arcs.append((node_i, 0, arc_i_0))
+                    if i_to_end_dur > 0:
+                        model.add(e[i, d] + i_to_end_dur <= d_end).only_enforce_if(arc_i_0)
+                        travel_expr_terms.append(i_to_end_dur * arc_i_0)
 
                 # Activity i -> Activity j (prune provably impossible arcs!)
                 if not i_feasible_d:
@@ -659,6 +671,8 @@ class CPSATItineraryOptimizer:
             emergency_reserve_minor=problem.emergency_reserve_minor,
             day_start_min=problem.day_start_min,
             day_end_min=problem.day_end_min,
+            day_start_anchor_ids=problem.day_anchor_ids,
+            day_end_anchor_ids=problem.day_end_anchor_ids,
             opening_hours_by_activity_id={c.activity_id: (c.open_min, c.close_min) for c in problem.candidates},
             unavailable_activity_ids={c.activity_id for c in problem.candidates if not c.is_available},
             locked_activities=locked_list,

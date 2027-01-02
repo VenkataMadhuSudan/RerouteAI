@@ -10,6 +10,7 @@ from pathlib import Path
 os.environ["DATABASE_URL"] = "sqlite:///./data/test_isolated.db"
 os.environ["GEMINI_API_KEY"] = ""
 os.environ["GROQ_API_KEY"] = ""
+os.environ["ENABLE_LIVE_EXTERNAL_PROVIDERS"] = "false"
 
 import pytest
 from fastapi.testclient import TestClient

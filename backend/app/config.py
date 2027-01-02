@@ -74,6 +74,15 @@ class Settings(BaseSettings):
     llm_max_retries: int = Field(default=2, ge=0, le=5)
     enable_llm_fallback: bool = True
 
+    # External Weather & Routing Provider Settings (free non-commercial endpoints, no API key required)
+    open_meteo_base_url: str = "https://api.open-meteo.com/v1/forecast"
+    open_meteo_timeout_seconds: float = Field(default=8.0, gt=1.0, le=30.0)
+    open_meteo_forecast_horizon_days: int = Field(default=16, ge=1, le=16)
+    osrm_base_url: str = "https://router.project-osrm.org"
+    osrm_timeout_seconds: float = Field(default=8.0, gt=1.0, le=30.0)
+    provider_cache_ttl_seconds: int = Field(default=1800, ge=60, le=86400)
+    enable_live_external_providers: bool = True
+
     @field_validator("database_url", "database_url_unpooled", "test_database_url", mode="after")
     @classmethod
     def normalize_database_urls(cls, v: str) -> str:

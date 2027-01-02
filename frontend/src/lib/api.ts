@@ -5,6 +5,7 @@ import type {
   ChatResponse,
   ConversationMessage,
   ConversationSummary,
+  DayRoutePlan,
   DecisionLogItem,
   ItineraryVersion,
   OptimizationResult,
@@ -21,6 +22,7 @@ import type {
   TripPreferences,
   TripResponse,
   TripSummary,
+  TripWeatherReport,
 } from "./types";
 
 const API_BASE_URL =
@@ -219,4 +221,10 @@ export const apiClient = {
 
   listVersions: (tripId: string, signal?: AbortSignal) =>
     request<ItineraryVersion[]>(`/trips/${tripId}/versions`, { signal }),
+
+  getTripWeather: (tripId: string, signal?: AbortSignal) =>
+    request<TripWeatherReport>(`/trips/${tripId}/weather`, { timeoutMs: 12000, signal }),
+
+  getTripRoutes: (tripId: string, signal?: AbortSignal) =>
+    request<DayRoutePlan[]>(`/trips/${tripId}/routes`, { timeoutMs: 15000, signal }),
 };

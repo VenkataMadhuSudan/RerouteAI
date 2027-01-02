@@ -223,3 +223,23 @@ class TravelTimeMatrix:
 
     def is_reachable(self, origin_id: str, dest_id: str) -> bool:
         return self.get_segment(origin_id, dest_id).available
+
+    def override_segment_metadata(
+        self,
+        origin_id: str,
+        dest_id: str,
+        *,
+        distance_km: float | None,
+        provenance: DataProvenance,
+        confidence: str,
+    ) -> None:
+        seg = self.get_segment(origin_id, dest_id)
+        self._segments[(origin_id, dest_id)] = TravelSegment(
+            origin_id=seg.origin_id,
+            dest_id=seg.dest_id,
+            duration_min=seg.duration_min,
+            distance_km=distance_km,
+            available=seg.available,
+            provenance=provenance,
+            confidence=confidence,
+        )

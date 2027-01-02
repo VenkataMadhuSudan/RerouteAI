@@ -23,6 +23,8 @@ class ValidationContext:
     emergency_reserve_minor: int = 0
     day_start_min: dict[int, int] | None = None
     day_end_min: dict[int, int] | None = None
+    day_start_anchor_ids: dict[int, str] | None = None
+    day_end_anchor_ids: dict[int, str] | None = None
     opening_hours_by_activity_id: dict[str, tuple[int, int]] | None = None
     unavailable_activity_ids: set[str] | None = None
     locked_activities: list[ScheduledActivitySchema] | None = None
@@ -148,9 +150,82 @@ class ConstraintValidator:
 
             by_day[act.day_index].append(act)
 
-        # 4 & 5. No temporal overlap & sufficient travel time
+        # 4 & 5. No temporal overlap, sufficient travel time & anchor continuity
         for day_idx, day_acts in by_day.items():
             ordered = sorted(day_acts, key=lambda a: (a.start_min, a.end_min))
+            d_start = (ctx.day_start_min or {}).get(day_idx, 0)
+            d_end = (ctx.day_end_min or {}).get(day_idx, 1440)
+
+            # First activity: arrival/start anchor -> first_activity
+            if ordered and ctx.travel_matrix and ctx.day_start_anchor_ids:
+                s_anchor = ctx.day_start_anchor_ids.get(day_idx)
+                first_a = ordered[0]
+                if (
+                    s_anchor
+                    and first_a.activity_id
+                    and s_anchor in ctx.travel_matrix.location_ids
+                    and first_a.activity_id in ctx.travel_matrix.location_ids
+                ):
+                    seg_s = ctx.travel_matrix.get_segment(s_anchor, first_a.activity_id)
+                    if not seg_s.available or seg_s.duration_min is None:
+                        violations.append(
+                            ValidationViolation(
+                                rule="sufficient_travel_time",
+                                severity="error",
+                                message=f"Day {day_idx}: Unreachable start anchor '{s_anchor}' -> '{first_a.name}'.",
+                                affected_activity_ids=[first_a.activity_id],
+                            )
+                        )
+                    elif first_a.start_min < d_start + seg_s.duration_min:
+                        violations.append(
+                            ValidationViolation(
+                                rule="arrival_departure_restrictions",
+                                severity="error",
+                                message=(
+                                    f"Day {day_idx}: First activity '{first_a.name}' starts at {first_a.start_min}m "
+                                    f"before arrival/anchor + {seg_s.duration_min}m travel ({d_start + seg_s.duration_min}m)."
+                                ),
+                                affected_activity_ids=[first_a.activity_id],
+                                expected=f">= {d_start + seg_s.duration_min}",
+                                actual=str(first_a.start_min),
+                            )
+                        )
+
+            # Last activity: last_activity -> departure/end anchor
+            if ordered and ctx.travel_matrix and ctx.day_end_anchor_ids:
+                e_anchor = ctx.day_end_anchor_ids.get(day_idx)
+                last_a = ordered[-1]
+                if (
+                    e_anchor
+                    and last_a.activity_id
+                    and e_anchor in ctx.travel_matrix.location_ids
+                    and last_a.activity_id in ctx.travel_matrix.location_ids
+                ):
+                    seg_e = ctx.travel_matrix.get_segment(last_a.activity_id, e_anchor)
+                    if not seg_e.available or seg_e.duration_min is None:
+                        violations.append(
+                            ValidationViolation(
+                                rule="sufficient_travel_time",
+                                severity="error",
+                                message=f"Day {day_idx}: Unreachable end anchor '{last_a.name}' -> '{e_anchor}'.",
+                                affected_activity_ids=[last_a.activity_id],
+                            )
+                        )
+                    elif last_a.end_min + seg_e.duration_min > d_end:
+                        violations.append(
+                            ValidationViolation(
+                                rule="arrival_departure_restrictions",
+                                severity="error",
+                                message=(
+                                    f"Day {day_idx}: Last activity '{last_a.name}' ends at {last_a.end_min}m "
+                                    f"+ {seg_e.duration_min}m travel > departure/end limit ({d_end}m)."
+                                ),
+                                affected_activity_ids=[last_a.activity_id],
+                                expected=f"<= {d_end - seg_e.duration_min}",
+                                actual=str(last_a.end_min),
+                            )
+                        )
+
             for i in range(1, len(ordered)):
                 prev_a = ordered[i - 1]
                 curr_a = ordered[i]
