@@ -15,8 +15,8 @@ Maps every Core Product Requirement and Innovation Pillar to its responsible mod
 | **FR-09** | Disruption detection & impact analysis | `DisruptionAnalyzer` | P3 | `test_disruption_impact_cascade` |
 | **FR-10** | Alternative activity discovery | `CatalogService`, `search_candidate_activities` | P1 / P3 | `test_indoor_backup_discovery` |
 | **FR-11** | Intelligent minimum-change replanning | `CPSATOptimizer` (`minimum_change`), Diff UI | P2 / P4 | `test_minimum_change_preservation` |
-| **FR-12** | Natural-language trip interaction | `AgentOrchestrator`, AI Assistant Drawer | P3 / P4 | `test_chat_disruption_recovery_flow` |
-| **FR-13** | Interactive trip dashboard | Next.js 6-Screen Workspace (`/trips/[id]`) | P4 | E2E Browser Smoke Test |
+| **FR-12** | Natural-language trip interaction | `AgentOrchestrator`, `AIAssistantDrawer` | P3 / P4.2 | `test_chat_disruption_recovery_flow`, `workspace_phase4_2.test.tsx` |
+| **FR-13** | Interactive trip dashboard | Next.js Flagship Workspace (`/trips/[id]`) | P4.2 | `workspace_phase4_2.test.tsx`, Playwright Visual QA |
 | **FR-14** | Backup activity recommendations | `CatalogService`, Backup Drawer | P1 / P5 | `test_backup_recommendations_per_day` |
 | **FR-15** | Persistent trip state & decision history | SQLite (`ItineraryVersion`, `DecisionRecord`) | P1 / P3 | `test_immutable_version_history` |
 | **Pillar 1** | Agentic AI Orchestrator | `AgentOrchestrator` + 9 Tools | P3 | `test_bounded_tool_iterations` |

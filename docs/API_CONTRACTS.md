@@ -37,7 +37,7 @@ All non-2xx responses return a consistent structured envelope:
 - `GET /trips/{trip_id}/versions/{version_id}` → Retrieves a historical `ItineraryVersion` for comparison.
 
 ### 2.3 Optimization & Validation
-- `POST /trips/{trip_id}/optimize` → Runs CP-SAT optimizer on current constraints. Returns `ProposalResponse` (does not auto-commit if changes affect existing items).
+- `POST /trips/{trip_id}/optimize` → Runs CP-SAT optimizer on current constraints. Accepts optional `create_proposal: bool = false`; when `true` and a valid `OPTIMAL`/`FEASIBLE` schedule is produced, persists a `PENDING` `Proposal` and returns `proposal_id` on `OptimizationResult` for explicit user activation via `POST /trips/{trip_id}/proposals/{proposal_id}/approve`.
 - `POST /trips/{trip_id}/validate` → Runs independent `ConstraintValidator` on the active itinerary and returns `ValidationResult`.
 
 ### 2.4 Disruption Recovery (Flagship)

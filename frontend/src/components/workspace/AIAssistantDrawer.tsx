@@ -345,7 +345,7 @@ export function AIAssistantDrawer({
   return (
     <aside
       aria-label="Travel AI Assistant"
-      className="fixed inset-0 z-50 flex flex-col bg-white lg:static lg:inset-auto lg:h-[calc(100vh-5rem)] lg:w-[400px] lg:shrink-0 lg:rounded-3xl lg:border lg:border-slate-200 lg:shadow-sm"
+      className="fixed inset-0 z-50 flex flex-col bg-white lg:left-auto lg:top-20 lg:right-4 lg:bottom-4 lg:w-[400px] lg:rounded-3xl lg:border lg:border-slate-200 lg:shadow-lg"
     >
       {/* HEADER */}
       <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5">
@@ -533,3 +533,4 @@ export function AIAssistantDrawer({
     </aside>
   );
 }
+

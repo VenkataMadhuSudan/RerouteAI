@@ -4,7 +4,7 @@
 
 Reroute AI is an agentic travel intelligence platform built for the **Product Space Agentic AI Hackathon** (PS5 — TravelPilot: Intelligent Trip Planning & Disruption Management Agent).
 
-> **Current Status:** Phase 4.1 — Next.js App Router Frontend Foundation, Design System, Landing Page, 6-Step Trip Wizard, My Trips & Initial Digital Twin Workspace implemented alongside Neon PostgreSQL + FastAPI + OR-Tools + Agentic AI Backend. (Local/controlled demonstration build; authentication deferred.)
+> **Current Status:** Phase 4.2 — Flagship Trip Workspace (`/trips/[id]`), End-to-End Itinerary Generation & Approval, Interactive Timeline & Leaflet Map, Recharts Budget Analytics, and Persistent AI Assistant Drawer implemented alongside Neon PostgreSQL + FastAPI + OR-Tools + Agentic AI Backend. (Local/controlled demonstration build; authentication deferred.)
 
 ---
 

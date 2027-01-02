@@ -73,7 +73,7 @@ async function run() {
   await page.screenshot({ path: path.join(OUT_DIR, "workspace_ai_assistant_1366.png"), fullPage: false });
 
   // 6. Mobile workspace
-  await page.getByRole("button", { name: /close assistant/i }).click();
+  await page.getByRole("button", { name: /close assistant/i }).first().click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(400);
   const mobileWorkspaceOverflow = await page.evaluate(
@@ -92,3 +92,4 @@ run().catch((e) => {
   console.error(e);
   process.exit(1);
 });
+
